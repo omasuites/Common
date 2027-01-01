@@ -9,3 +9,6 @@ system_files/fristad/usr/share/fristad/icons/papercraft/CREDITS.md
 system_files/fristad/usr/bin/fristad-update-available
 # Third-party VS Code extension id ("Bjarne.hackerman-omarchy"); the id is the product name, cannot be renamed.
 system_files/fristad/usr/share/fristad/themes/hackerman/vscode.json
+# Upstream MIT attribution and license, required to travel with copied content.
+system_files/shared/usr/share/licenses/fristad-common/NOTICE
+system_files/shared/usr/share/licenses/fristad-common/LICENSE-MIT

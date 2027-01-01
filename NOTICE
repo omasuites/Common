@@ -1,0 +1,23 @@
+Fristad — fork attribution and notice
+=====================================
+
+Fristad is an independent hardfork of Omarchy v4.6.3 (upstream repository:
+https://github.com/omacom/omarchy), imported at upstream commit
+`470ba00c2fc246eaa5903863d9a81c48225687e1` (tag `v4.6.3`) as an independent
+baseline with no shared git history.
+
+The imported Omarchy code is copyright (c) David Heinemeier Hansson and is
+licensed under the MIT License; see `LICENSE` for the full text. Fristad
+preserves that copyright and permission notice, and distributes its own
+modifications under the same MIT terms.
+
+"Omarchy" and related names and marks are held by their respective owners
+(the Omacom Foundation). Fristad is not affiliated with, endorsed by, or
+supported by Omarchy or Omacom. Any mention of Omarchy in this repository is
+nominative attribution of the fork's origin, not a claim of affiliation or a
+reuse of upstream branding.
+
+Fristad's own visual identity (the pixel-art logo, icon font, Plymouth art and
+regenerated theme previews) is original artwork bundled under MIT. Theme
+wallpapers are either generated from Fristad palettes or sourced from
+explicitly licensed third-party sets recorded in `themes/wallpapers/CREDITS.md`.
