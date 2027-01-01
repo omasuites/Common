@@ -20,10 +20,13 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "Tool versions in workflows: '# renovate: datasource=<ds> depName=<dep>' on the line above 'NAME_VERSION: <value>'.",
-      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
+      "description": "Tool versions in workflows: '# renovate: datasource=<ds> depName=<dep>' on the line above 'NAME_VERSION: <value>' or 'some-version: <value>' in a workflow or a local action.",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/[^/]+\\.ya?ml$/",
+        "/^\\.github/actions/[^/]+/action\\.ya?ml$/"
+      ],
       "matchStrings": [
-        "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)\\s*\\n\\s*[A-Z0-9_]+_VERSION:\\s*[\"']?(?<currentValue>[^\\s\"']+)[\"']?"
+        "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)\\s*\\n\\s*[A-Za-z0-9_-]*(?:_VERSION|-version):\\s*[\"']?(?<currentValue>[^\\s\"']+)[\"']?"
       ]
     }
   ],
@@ -55,7 +58,7 @@
       "labels": ["dependencies", "container-base"]
     },
     {
-      "description": "Lint tools run warn-only in CI; bumps automerge on green.",
+      "description": "Go toolchain and lint tools run warn-only in CI; bumps automerge on green.",
       "matchManagers": ["custom.regex"],
       "automerge": true,
       "automergeType": "pr",

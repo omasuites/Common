@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Blocking: everything CI installs or runs from outside this repo must be pinned,
 # so Renovate can manage it (renovate.json).
-#  - every `uses:` of a remote action is pinned to a 40-hex commit SHA with a `# vX.Y.Z` comment
+#  - every `uses:` of a remote action (workflows and local composite actions) is pinned to a 40-hex commit SHA with a `# vX.Y.Z` comment
 #  - no `@latest`, `:latest` or `@main/@master` refs in workflows, Containerfiles or scripts
 #  - every FROM image other than scratch is pinned by tag or digest
 set -euo pipefail
@@ -10,7 +10,7 @@ fail=0
 err() { echo "ERROR: $*" >&2; fail=1; }
 
 shopt -s nullglob
-wf=(.github/workflows/*.yml .github/workflows/*.yaml)
+wf=(.github/workflows/*.yml .github/workflows/*.yaml .github/actions/*/action.yml .github/actions/*/action.yaml)
 for f in "${wf[@]}"; do
   while IFS= read -r line; do
     n=${line%%:*}; body=${line#*:}
