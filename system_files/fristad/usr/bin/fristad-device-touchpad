@@ -1,0 +1,6 @@
+#!/bin/bash
+
+# fristad:summary=Enable, disable, or toggle the touchpad
+# fristad:args=[on|off|toggle]
+
+exec fristad-toggle-input-device touchpad "${1:-toggle}"

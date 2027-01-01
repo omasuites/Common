@@ -1,0 +1,15 @@
+#!/bin/bash
+
+# fristad:summary=Refresh the ~/.config/chromium-flags.conf file from the Fristad defaults.
+
+# Refresh the Chromium configuration
+fristad-refresh-config chromium-flags.conf
+
+# Install/refresh the native messaging hosts used by the bundled extensions
+fristad-install-chromium-copy-url
+fristad-install-chromium-ytdlp
+
+# Put the camera settings back.
+status=0
+fristad-install-camera || status=$?
+exit "$status"

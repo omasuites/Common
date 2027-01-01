@@ -1,0 +1,6 @@
+#!/bin/bash
+
+# fristad:summary=Enable, disable, or toggle the touch functionality of the screen
+# fristad:args=[on|off|toggle]
+
+exec fristad-toggle-input-device touchscreen "${1:-toggle}"

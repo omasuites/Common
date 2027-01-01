@@ -1,0 +1,52 @@
+#!/bin/bash
+
+# fristad:summary=Control the Fristad menu (toggle / summon / close / refresh)
+# fristad:args=[toggle|summon|close|refresh|ping] [route]
+# fristad:examples=fristad menu | fristad menu toggle system | fristad menu summon appearance.theme | fristad menu refresh
+
+# Thin wrapper around the standard plugin IPC surface. The menu is the
+# first-party `fristad.menu` plugin; routes are passed as JSON payload.
+
+set -euo pipefail
+
+verb="${1-toggle}"
+route="${2-root}"
+
+menu_payload() {
+  jq -nc --arg menu "$1" '{ menu: $menu }'
+}
+
+case "$verb" in
+  toggle)
+    exec fristad-shell shell toggle fristad.menu "$(menu_payload "$route")"
+    ;;
+  summon)
+    exec fristad-shell shell summon fristad.menu "$(menu_payload "$route")"
+    ;;
+  close)
+    exec fristad-shell shell hide fristad.menu
+    ;;
+  refresh | ping)
+    exec fristad-shell shell call fristad.menu "$verb" "{}"
+    ;;
+  -h | --help | help)
+    cat <<USAGE
+Usage: fristad menu [verb] [route]
+
+Verbs:
+  toggle [route]   Open the menu at <route>, or close it if already open. Default verb.
+  summon [route]   Always open the menu (no close-if-visible toggle).
+  close            Close the menu if it is visible.
+  refresh          Re-parse the menu JSONC files.
+  ping             Health check.
+
+Route is an item id (e.g. setup.power) or alias (e.g. power). Defaults to
+"root", which opens the top-level menu.
+USAGE
+    exit 0
+    ;;
+  *)
+    echo "fristad-menu: unknown verb '$verb'. Try 'fristad menu --help'." >&2
+    exit 2
+    ;;
+esac

@@ -1,0 +1,16 @@
+#!/bin/bash
+
+# fristad:summary=Ensure the Flathub and FlatPark Flatpak remotes are configured
+# fristad:hidden=true
+
+# FlatPark carries the ArtCraft suite as checksum-pinned extra-data packages;
+# Flathub supplies the freedesktop/GNOME runtimes they run on, plus Chrome,
+# Gradia and Discord. Fristad installs Flatpaks at user scope, so check the
+# user's remote list: a system-only remote cannot back `flatpak install --user`.
+set -euo pipefail
+
+fristad-flatpak-ensure-flathub
+
+if ! flatpak remotes --user --columns=name | grep -qx flatpark; then
+  flatpak remote-add --user --if-not-exists flatpark https://dl.flatpark.org/flatpark.flatpakrepo
+fi

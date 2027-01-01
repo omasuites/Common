@@ -1,0 +1,28 @@
+#!/bin/bash
+
+# fristad:summary=Watch the clipboard and store text and images in cliphist
+# fristad:hidden=true
+
+# Event-driven through wl-paste --watch, with one watcher per MIME family:
+# cliphist needs separate watchers to store both text and raw image data.
+# Retention is capped so the database cannot grow without bound.
+set -euo pipefail
+
+export CLIPHIST_MAX_ITEMS="${CLIPHIST_MAX_ITEMS:-500}"
+export CLIPHIST_MAX_STORE_SIZE="${CLIPHIST_MAX_STORE_SIZE:-5MiB}"
+
+store="$FRISTAD_PATH/bin/fristad-clipboard-store"
+
+wl-paste --type text/plain --watch "$store" &
+text_pid=$!
+wl-paste --type image --watch "$store" &
+image_pid=$!
+
+cleanup() {
+  kill "$text_pid" "$image_pid" 2>/dev/null || true
+  wait "$text_pid" "$image_pid" 2>/dev/null || true
+}
+trap cleanup EXIT INT TERM
+
+# If either watcher dies, exit so the transient systemd unit restarts both.
+wait -n "$text_pid" "$image_pid"

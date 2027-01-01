@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Name=Amp
+Comment=Start Amp in a terminal
+Exec=fristad-agent --agent amp --app-id=org.fristad.amp
+Icon=fristad-agent-amp
+X-Fristad-Titlebar-Icon=fristad-agent-amp-logo
+StartupWMClass=org.fristad.amp
+Terminal=false
+Type=Application
+Categories=Development;
+X-Fristad-Dock-Click=new

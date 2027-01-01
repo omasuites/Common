@@ -1,0 +1,49 @@
+#!/bin/bash
+
+# fristad:summary=Install Homebrew for your user, then its small preinstall set
+# fristad:requires-sudo=true
+
+# Homebrew's Linux prefix is /home/linuxbrew/.linuxbrew. The installer creates it
+# with sudo and hands it to the installing user, so brew is that user's alone:
+# a second account is told so instead of being given a shared, writable prefix.
+# The installer script is fetched from a pinned commit and checked against a
+# pinned checksum (installer.pin in the shipped homebrew directory).
+
+set -euo pipefail
+
+prefix=${FRISTAD_BREW_PREFIX:-/home/linuxbrew/.linuxbrew}
+
+if (( EUID == 0 )); then
+  echo "fristad-setup-brew: run as your own user, not root; Homebrew belongs to the user who installs it" >&2
+  exit 1
+fi
+
+if [[ -e $prefix/bin/brew && ! -O $prefix/bin/brew ]]; then
+  echo "Homebrew at $prefix belongs to another user. Each machine has one Homebrew prefix, owned by whoever installed it; ask that user to use it." >&2
+  exit 1
+fi
+
+dir=$(fristad-brew-dir)
+
+if [[ ! -x $prefix/bin/brew ]]; then
+  commit=$(sed -n 's/^commit=//p' "$dir/installer.pin")
+  sha256=$(sed -n 's/^sha256=//p' "$dir/installer.pin")
+  if [[ -z $commit || -z $sha256 ]]; then
+    echo "fristad-setup-brew: $dir/installer.pin has no commit or sha256" >&2
+    exit 1
+  fi
+
+  scratch=$(mktemp -d)
+  trap 'rm -rf "$scratch"' EXIT
+  curl -fsSL -o "$scratch/install.sh" \
+    "https://raw.githubusercontent.com/Homebrew/install/$commit/install.sh"
+  if ! sha256sum --check --status <<<"$sha256  $scratch/install.sh"; then
+    echo "fristad-setup-brew: install.sh does not match the pinned checksum; not running it" >&2
+    exit 1
+  fi
+  NONINTERACTIVE=1 bash "$scratch/install.sh"
+fi
+
+source "$FRISTAD_PATH/default/bash/brew-env"
+fristad-install-bundle preinstall
+echo "Homebrew is ready. Open a new terminal to put it on PATH (after the system tools)."

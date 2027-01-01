@@ -1,0 +1,28 @@
+#!/bin/bash
+
+# fristad:summary=Print the installed Fristad version
+
+fristad_path=${FRISTAD_PATH:-/usr/share/fristad}
+fristad_path=${fristad_path%/}
+
+if [[ $fristad_path != "/usr/share/fristad" ]]; then
+  hash=$(git -C "$fristad_path" rev-parse --short HEAD 2>/dev/null || true)
+
+  if [[ -n $hash ]]; then
+    echo "dev ($hash)"
+  else
+    echo "dev"
+  fi
+
+  exit 0
+fi
+
+# The edge channel installs fristad-dev instead of fristad, so check both.
+for package in fristad-dev fristad; do
+  version=$(pacman -Q "$package" 2>/dev/null | awk '{ print $2 }')
+  [[ -n $version ]] && break
+done
+
+[[ -n $version ]] || exit 1
+
+echo "$version"

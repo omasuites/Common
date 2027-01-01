@@ -1,0 +1,7 @@
+#!/bin/bash
+
+# fristad:summary=Toggle dedicated vs integrated GPU mode (the old name of fristad-device-gpu-hybrid).
+# fristad:hidden=true
+
+# Kept for bindings, menus and scripts that still call it by this name.
+exec fristad-device-gpu-hybrid "$@"

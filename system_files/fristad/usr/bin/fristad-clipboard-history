@@ -1,0 +1,54 @@
+#!/bin/bash
+
+# fristad:summary=Search the cliphist clipboard history and copy a past entry
+# fristad:args=[--clear|--list|--decode <id>]
+# fristad:examples=fristad clipboard history | fristad clipboard history --clear
+
+set -euo pipefail
+
+case ${1:-} in
+--clear)
+  cliphist wipe
+  fristad-notification-send -g 󰅇 "Clipboard history cleared"
+  exit 0
+  ;;
+--list)
+  exec cliphist list
+  ;;
+--decode)
+  (( $# == 2 )) || { echo "Usage: fristad-clipboard-history --decode <id>" >&2; exit 1; }
+  cliphist decode "$2" | wl-copy
+  exit 0
+  ;;
+"") ;;
+*)
+  echo "Usage: fristad-clipboard-history [--clear|--list|--decode <id>]" >&2
+  exit 1
+  ;;
+esac
+
+mapfile -t entries < <(cliphist list)
+
+if (( ${#entries[@]} == 0 )); then
+  fristad-notification-send -g 󰅇 "Clipboard history is empty"
+  exit 0
+fi
+
+# Each cliphist line is "<id>\t<preview>". The launcher hides the first
+# tab-separated field as a glyph and returns "<preview>\t<id>", so the id comes
+# back as the stable subtext for decoding.
+options=()
+for entry in "${entries[@]}"; do
+  id=${entry%%$'\t'*}
+  preview=${entry#*$'\t'}
+  preview=${preview//$'\r'/ }
+  preview=${preview:0:120}
+  [[ -n $preview ]] || preview="(image)"
+  options+=("󰅇	$preview	$id")
+done
+
+selected=$(fristad-menu-select "Clipboard history" "${options[@]}" -- --width 800) || exit 0
+[[ -n $selected ]] || exit 0
+id=${selected##*$'\t'}
+
+cliphist decode "$id" | wl-copy

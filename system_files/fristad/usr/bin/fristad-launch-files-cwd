@@ -1,0 +1,5 @@
+#!/bin/bash
+
+# fristad:summary=Launch Files in the active terminal's current directory
+
+exec setsid uwsm-app -- xdg-open "$(fristad-cmd-terminal-cwd)"

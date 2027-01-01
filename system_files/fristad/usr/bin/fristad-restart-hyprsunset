@@ -1,0 +1,5 @@
+#!/bin/bash
+
+# fristad:summary=Restart the hyprsunset service (used for blue light filtering/night light).
+
+fristad-restart-app hyprsunset

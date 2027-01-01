@@ -1,0 +1,10 @@
+#!/bin/bash
+
+# fristad:summary=Cache background switcher thumbnails for the current theme
+
+theme_name=$(cat "$HOME/.local/state/fristad/current/theme.name" 2>/dev/null)
+
+fristad-menu-images \
+  --cache-only \
+  "$HOME/.local/state/fristad/current/theme/backgrounds" \
+  "$HOME/.config/fristad/backgrounds/$theme_name"

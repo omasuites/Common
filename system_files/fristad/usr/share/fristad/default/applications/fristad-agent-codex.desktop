@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Name=Codex
+Comment=Start Codex in a terminal
+Exec=fristad-agent --agent codex --app-id=org.fristad.codex
+Icon=fristad-agent-codex
+X-Fristad-Titlebar-Icon=fristad-agent-codex-logo
+StartupWMClass=org.fristad.codex
+Terminal=false
+Type=Application
+Categories=Development;
+X-Fristad-Dock-Click=new

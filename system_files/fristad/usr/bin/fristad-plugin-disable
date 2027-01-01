@@ -1,0 +1,26 @@
+#!/bin/bash
+
+# fristad:summary=Disable a shell plugin
+# fristad:group=plugin
+# fristad:args=<id>
+
+set -euo pipefail
+
+fail() {
+  echo "fristad-plugin-disable: $*" >&2
+  exit 1
+}
+
+if [[ ${1:-} == "-h" || ${1:-} == "--help" ]]; then
+  echo "Usage: fristad plugin disable <id>"
+  exit 0
+fi
+
+id="${1:-}"
+[[ -n $id ]] || fail "plugin id is required"
+
+result=$(fristad-shell shell setPluginEnabled "$id" false)
+[[ $result == "ok" ]] ||
+  fail "plugin '$id' is not known; run: fristad-shell shell rescanPlugins"
+
+echo "Disabled $id"

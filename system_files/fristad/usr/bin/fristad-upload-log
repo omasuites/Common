@@ -1,0 +1,12 @@
+#!/bin/bash
+
+# fristad:summary=Log upload service (retired)
+# fristad:args=<log-file>
+# fristad:hidden=true
+
+# Fristad does not operate a log upload endpoint (see issue #5 and #13).
+# Debug logs stay local: use fristad-debug to view or save them.
+
+echo "Fristad does not operate a log upload service; logs stay local." >&2
+echo "Use 'fristad-debug' to view or save a debug log instead." >&2
+exit 1

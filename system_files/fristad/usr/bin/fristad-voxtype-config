@@ -1,0 +1,8 @@
+#!/bin/bash
+
+# fristad:summary=Open Voxtype configuration
+
+set -e
+
+fristad-launch-floating-terminal-with-presentation "voxtype configure"
+fristad-restart-shell

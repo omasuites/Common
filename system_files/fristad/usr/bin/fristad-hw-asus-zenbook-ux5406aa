@@ -1,0 +1,5 @@
+#!/bin/bash
+
+# fristad:summary=Detect ASUS Zenbook UX5406AA series laptops on Intel Panther Lake.
+
+fristad-hw-match "ux5406aa" && fristad-hw-intel-ptl

@@ -1,0 +1,26 @@
+#!/bin/bash
+
+# fristad:summary=Toggle suspend availability in the system menu
+
+if (( $# == 1 )) && [[ $1 == "-h" || $1 == "--help" ]]; then
+  echo "Usage: fristad-toggle-suspend"
+  exit 0
+fi
+
+if (( $# > 0 )); then
+  echo "Usage: fristad-toggle-suspend" >&2
+  exit 1
+fi
+
+if fristad-sleep-disabled; then
+  fristad-notification-send -g 󰒲 "$(fristad-i18n suspend.turnedOffOnMachine)"
+  exit 0
+fi
+
+fristad-toggle suspend-off
+
+if fristad-toggle-enabled suspend-off; then
+  fristad-notification-send -g 󰒲 "$(fristad-i18n suspend.removedFromMenu)"
+else
+  fristad-notification-send -g 󰒲 "$(fristad-i18n suspend.availableInMenu)"
+fi

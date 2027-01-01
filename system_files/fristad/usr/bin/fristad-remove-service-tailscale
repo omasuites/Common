@@ -1,0 +1,15 @@
+#!/bin/bash
+
+# fristad:summary=Remove Tailscale and its bar widget.
+# fristad:requires-sudo=true
+
+echo "Removing Tailscale..."
+tailscale down 2>/dev/null || true
+systemctl --user disable --now fristad-tailscale-receive.service 2>/dev/null || true
+sudo systemctl disable --now tailscaled.service 2>/dev/null || true
+fristad-bar remove fristad.tailscale
+fristad-webapp-remove "Tailscale" 2>/dev/null || true
+fristad-pkg-drop tailscale
+
+echo ""
+echo "Tailscale has been removed."

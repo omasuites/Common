@@ -1,0 +1,78 @@
+#!/bin/bash
+
+# fristad:summary=Print a user-facing string from the English catalog
+# fristad:args=[--count <n>] <key> [args...] | --number <value>
+# fristad:hidden=true
+
+set -euo pipefail
+
+# Fristad ships English only: all strings come from default/i18n/en/cli.json,
+# with the key itself as the fallback. Catalog entries carry %1-style tokens
+# substituted from the remaining arguments. --count picks the "one"/"other"
+# form of a plural entry; --number prints a number unchanged.
+
+count=null
+number_only=0
+if [[ ${1:-} == "--number" ]]; then
+  if [[ ! ${2:-} =~ ^-?[0-9]+([.][0-9]+)?$ ]]; then
+    echo "Usage: fristad-i18n --number <value>" >&2
+    exit 1
+  fi
+  number_only=1
+  set -- __number "$2"
+elif [[ ${1:-} == "--count" ]]; then
+  if [[ ! ${2:-} =~ ^-?[0-9]+$ ]]; then
+    echo "Usage: fristad-i18n [--count <n>] <key> [args...]" >&2
+    exit 1
+  fi
+  count=$2
+  shift 2
+fi
+
+key=${1:-}
+if [[ -z $key ]]; then
+  echo "Usage: fristad-i18n [--count <n>] <key> [args...]" >&2
+  exit 1
+fi
+shift
+
+catalog=${FRISTAD_PATH:-/usr/share/fristad}/default/i18n/en/cli.json
+[[ -f $catalog ]] || catalog=/dev/null
+
+if (( number_only )); then
+  printf '%s' "$1"
+  exit 0
+fi
+
+# One jq run picks the string (plural form when --count is given). NUL
+# separation lets a string span lines; -- after --args keeps dash-prefixed
+# arguments from being read as jq options.
+parts=()
+mapfile -d '' parts < <(jq -j -n \
+  --arg key "$key" --argjson count "$count" --slurpfile en "$catalog" '
+    (($en[0] // {})[$key]) as $entry
+    | (if $count == null then (if ($entry | type) == "object" then $entry.other else $entry end)
+       else ($entry | if type == "object" then (if $count == 1 then .one else .other end) else . end)
+       end) as $string
+    | [$string // $key] + $ARGS.positional
+    | map(tostring + "\u0000") | add
+  ' --args -- "$@" 2>/dev/null) || true
+
+if (( ${#parts[@]} == 0 )); then
+  parts=("$key" "$@")
+fi
+string=${parts[0]}
+args=("${parts[@]:1}")
+
+# Substitute through sentinels so an argument containing a %N sequence is
+# never substituted twice.
+if (( ${#args[@]} > 0 )); then
+  for (( i = 1; i <= ${#args[@]}; i++ )); do
+    string=${string//%$i/$'\001'"$i"$'\002'}
+  done
+  for (( i = 1; i <= ${#args[@]}; i++ )); do
+    string=${string//$'\001'"$i"$'\002'/"${args[i - 1]}"}
+  done
+fi
+
+printf '%s' "$string"

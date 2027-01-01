@@ -1,0 +1,13 @@
+#!/bin/bash
+
+# fristad:summary=Install Zed Editor and configure it with the current Fristad theme
+
+set -e
+
+echo "Installing Zed Editor..."
+fristad-pkg-add zed omazed
+
+# Apply Fristad theme to Zed
+omazed setup
+
+setsid uwsm-app -- gtk-launch dev.zed.Zed >/dev/null 2>&1 &

@@ -1,0 +1,29 @@
+#!/bin/bash
+
+# fristad:summary=Draw a theme background from its colors and the Fristad mark
+# fristad:args=<theme-dir>
+# fristad:hidden=true
+
+# A theme with no backgrounds of its own, because fristad-themes-backgrounds
+# isn't installed or the theme ships none, still gets one: the Fristad mark in
+# the theme's accent, centered on its background color, as backgrounds/fristad.png.
+
+theme=${1:?Usage: fristad-theme-bg-generate <theme-dir>}
+
+background=$(fristad-theme-color --file "$theme/colors.toml" background 2>/dev/null)
+accent=$(fristad-theme-color --file "$theme/colors.toml" accent 2>/dev/null)
+if [[ -z $background || -z $accent ]]; then
+  echo "fristad-theme-bg-generate: $theme/colors.toml names no background and accent" >&2
+  exit 1
+fi
+
+mkdir -p "$theme/backgrounds"
+
+# The Fristad icon font is pending its final asset (issue #5); fc-match falls
+# back to the system default when the fristad family isn't installed yet, so
+# the background can still be drawn on a dev checkout.
+font_file=$(fc-match -f '%{file}' "${FRISTAD_ICON_FONT:-fristad}")
+
+magick -size 3840x2160 "xc:$background" \
+  -font "$font_file" -pointsize 432 -fill "$accent" -gravity center -annotate +0+0 $'' \
+  "$theme/backgrounds/fristad.png"

@@ -1,0 +1,7 @@
+#!/bin/bash
+
+# fristad:summary=Restart system time synchronization
+# fristad:requires-sudo=true
+
+echo "Updating time..."
+sudo systemctl restart systemd-timesyncd

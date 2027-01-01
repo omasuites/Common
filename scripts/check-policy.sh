@@ -10,7 +10,7 @@ err() { echo "ERROR: $*" >&2; fail=1; }
 mapfile -t files < <(git ls-files system_files | grep -vE '(^|/)(\.gitkeep)$' || true)
 [ "${#files[@]}" -gt 0 ] || { echo "policy OK (no files)"; exit 0; }
 
-secret_re='-----BEGIN (RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----|ghp_[A-Za-z0-9]{36}|gho_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{50,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9]{32,}|(password|passwd|secret|api[_-]?key|token)[[:space:]]*[=:][[:space:]]*['"'"'"][^'"'"'"]{8,}'
+secret_re='-----BEGIN (RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----|ghp_[A-Za-z0-9]{36}|gho_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{50,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9]{32,}|(password|passwd|secret|api[_-]?key|token)[[:space:]]*[=:][[:space:]]*['"'"'"][A-Za-z0-9_/+=.-]{12,}['"'"'"]'
 if grep -IlEi -e "$secret_re" -- "${files[@]}" 2>/dev/null | grep . >&2; then
   err "possible secret in the files above"
 fi

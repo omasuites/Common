@@ -1,0 +1,5 @@
+#!/bin/bash
+
+# fristad:summary=Open the Fristad manual in English
+
+exec fristad-launch-webapp "https://fristad.org/manual/"

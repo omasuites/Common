@@ -1,0 +1,14 @@
+#!/bin/bash
+
+# fristad:summary=Overwrite all the user Hyprland Lua configs in ~/.config/hypr with the Fristad defaults.
+
+fristad-refresh-config hypr/.luarc.json
+fristad-refresh-config hypr/autostart.lua
+fristad-refresh-config hypr/bindings.lua
+fristad-refresh-config hypr/input.lua
+fristad-refresh-config hypr/looknfeel.lua
+fristad-refresh-config hypr/hyprland.lua
+fristad-refresh-config hypr/monitors.lua
+
+mkdir -p ~/.local/state/fristad/toggles/hypr
+cp "$FRISTAD_PATH/default/hypr/toggles/flags.lua" ~/.local/state/fristad/toggles/hypr/

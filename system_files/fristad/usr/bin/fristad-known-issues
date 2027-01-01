@@ -1,0 +1,144 @@
+#!/bin/bash
+
+# fristad:summary=Show known issues that apply to this version and hardware
+# fristad:args=[--notice] [--all] [--json] [--file <path>]
+# fristad:examples=fristad known issues | fristad known issues --all | fristad known issues --json
+
+set -euo pipefail
+
+usage() {
+  cat <<'USAGE'
+Usage: fristad known issues [--notice] [--all] [--json] [--file <path>]
+
+Lists the entries in the shipped known-issues file that match this machine. An
+entry matches when every selector it lists matches: Fristad version range,
+channel, platform, DMI vendor/product, GPU and CPU. An entry with no selectors
+applies to everyone.
+
+  --notice        print only matching entries, nothing when none match (used by
+                  `ujust update`)
+  --all           ignore the machine and list every entry
+  --json          print matching entries as JSON
+  --file <path>   known-issues file (default: $FRISTAD_PATH/default/fristad/known-issues.json)
+
+Detection can be overridden for testing and bug reports with
+FRISTAD_KNOWN_ISSUES_VERSION, _CHANNEL, _PLATFORM, _DMI, _GPU and _CPU.
+USAGE
+}
+
+notice=0
+all=0
+json=0
+file=${FRISTAD_PATH:-/usr/share/fristad}/default/fristad/known-issues.json
+
+while (( $# > 0 )); do
+  case "$1" in
+    --notice) notice=1; shift ;;
+    --all) all=1; shift ;;
+    --json) json=1; shift ;;
+    --file)
+      (( $# >= 2 )) || { echo "fristad-known-issues: --file needs a path" >&2; exit 1; }
+      file=$2
+      shift 2
+      ;;
+    -h|--help) usage; exit 0 ;;
+    *)
+      echo "fristad-known-issues: unknown option: $1" >&2
+      exit 1
+      ;;
+  esac
+done
+
+if [[ ! -r $file ]]; then
+  # A missing file is a packaging problem, but never worth failing an update over.
+  (( notice )) || echo "fristad-known-issues: cannot read $file" >&2
+  exit 0
+fi
+
+# Only detect what the file actually selects on, so the update path stays fast.
+detect() {
+  local override=$1
+  shift
+  if [[ -n ${!override+x} ]]; then
+    printf '%s' "${!override}"
+  else
+    "$@" 2>/dev/null || true
+  fi
+}
+
+if (( ! all )); then
+  version=$(detect FRISTAD_KNOWN_ISSUES_VERSION fristad-version)
+  channel=$(detect FRISTAD_KNOWN_ISSUES_CHANNEL fristad-version-channel)
+  platform=$(detect FRISTAD_KNOWN_ISSUES_PLATFORM fristad-hw-platform)
+  dmi=$(detect FRISTAD_KNOWN_ISSUES_DMI bash -c 'cat /sys/class/dmi/id/sys_vendor /sys/class/dmi/id/product_name | paste -sd " " -')
+  gpu=$(detect FRISTAD_KNOWN_ISSUES_GPU bash -c 'lspci -nn | grep -E "VGA|3D|Display"')
+  cpu=$(detect FRISTAD_KNOWN_ISSUES_CPU bash -c "awk -F': ' '/^model name/ { print \$2; exit }' /proc/cpuinfo")
+else
+  version="" channel="" platform="" dmi="" gpu="" cpu=""
+fi
+
+KI_FILE=$file KI_ALL=$all KI_JSON=$json KI_NOTICE=$notice \
+  KI_VERSION=$version KI_CHANNEL=$channel KI_PLATFORM=$platform \
+  KI_DMI=$dmi KI_GPU=$gpu KI_CPU=$cpu python3 - <<'PY'
+import json
+import os
+import re
+import sys
+
+env = os.environ
+
+
+def parse_version(text):
+    match = re.match(r"\s*(\d{4})\.(\d{2})(?:\.(\d+))?", text or "")
+    if not match:
+        return None
+    return (int(match.group(1)), int(match.group(2)), int(match.group(3) or 0))
+
+
+def matches(entry):
+    sel = entry.get("applies", {})
+    version = parse_version(env["KI_VERSION"])
+    since, fixed = sel.get("since"), sel.get("fixed")
+    if since or fixed:
+        # A dev checkout or unreadable version cannot be placed in a range.
+        if version is None:
+            return False
+        if since and version < parse_version(since):
+            return False
+        if fixed and version >= parse_version(fixed):
+            return False
+    if "channel" in sel and env["KI_CHANNEL"] != sel["channel"]:
+        return False
+    if "platform" in sel and env["KI_PLATFORM"] != sel["platform"]:
+        return False
+    for key, var in (("dmi", "KI_DMI"), ("gpu", "KI_GPU"), ("cpu", "KI_CPU")):
+        if key in sel and not re.search(sel[key], env[var], re.IGNORECASE):
+            return False
+    return True
+
+
+with open(env["KI_FILE"], encoding="utf-8") as fh:
+    entries = json.load(fh).get("entries", [])
+
+if env["KI_ALL"] != "1":
+    entries = [entry for entry in entries if matches(entry)]
+
+if env["KI_JSON"] == "1":
+    print(json.dumps(entries, indent=2))
+    sys.exit(0)
+
+if not entries:
+    if env["KI_NOTICE"] != "1":
+        print("No known issues for this system.")
+    sys.exit(0)
+
+print(f"Known issues for this system ({len(entries)}):")
+for entry in entries:
+    print()
+    print(f"  {entry['title']}")
+    print(f"    {entry['summary']}")
+    if entry.get("workaround"):
+        print(f"    Workaround: {entry['workaround']}")
+    if entry.get("issue"):
+        print(f"    Details: {entry['issue']}")
+PY

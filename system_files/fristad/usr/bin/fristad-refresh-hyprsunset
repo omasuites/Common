@@ -1,0 +1,6 @@
+#!/bin/bash
+
+# fristad:summary=Overwrite the user config for hyprsunset with the Fristad default and restart the service.
+
+fristad-refresh-config hypr/hyprsunset.conf
+fristad-restart-hyprsunset

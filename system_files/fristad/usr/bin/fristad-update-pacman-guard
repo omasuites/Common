@@ -1,0 +1,63 @@
+#!/bin/bash
+
+# fristad:summary=Warn when direct pacman system upgrades bypass ujust update.
+# fristad:hidden=true
+
+set -euo pipefail
+
+# Fristad updates run through `ujust update`; the internal helper sets this so
+# its own pacman transaction stays quiet. An explicit opt-out is kept for
+# compatibility with older scripts.
+if [[ ${FRISTAD_UPDATE_PACMAN:-} == "1" || ${FRISTAD_ALLOW_DIRECT_PACMAN:-} == "1" ]]; then
+  exit 0
+fi
+
+pacman_args=()
+if [[ -n ${FRISTAD_PACMAN_CMDLINE:-} ]]; then
+  read -r -a pacman_args <<<"$FRISTAD_PACMAN_CMDLINE"
+elif [[ -r /proc/$PPID/cmdline ]]; then
+  mapfile -d '' -t pacman_args <"/proc/$PPID/cmdline" || true
+fi
+
+has_sync=0
+has_sysupgrade=0
+
+for arg in "${pacman_args[@]}"; do
+  case "$arg" in
+    --sync)
+      has_sync=1
+      ;;
+    --sysupgrade)
+      has_sysupgrade=1
+      ;;
+    --*)
+      ;;
+    -*)
+      [[ $arg == *S* ]] && has_sync=1
+      [[ $arg == *u* ]] && has_sysupgrade=1
+      ;;
+  esac
+done
+
+(( has_sync && has_sysupgrade )) || exit 0
+
+cat >&2 <<'MESSAGE'
+
+Heads up...
+
+This looks like a direct pacman system upgrade. Fristad updates should normally
+run through:
+
+  ujust update
+
+That path takes a Snapper snapshot first, then handles the package upgrade,
+Flatpak and AUR updates, migrations, post-update hooks, and restart checks
+together. Rolling Arch packages are the safety net's job: the snapshot is how
+you roll back if this transaction breaks the system.
+
+This is a warning only — the transaction will continue. If it goes wrong, boot
+a Snapper snapshot to recover.
+
+MESSAGE
+
+exit 0

@@ -1,0 +1,30 @@
+#!/bin/bash -p
+
+# fristad:summary=Print the hardware platform: x86
+
+# Fristad ships for x86_64 only (AGENTS.md, Platforms). Privileged mode (-p)
+# keeps exported functions and BASH_ENV out of this shell, so a launch without
+# it is refused.
+if [[ $- != *p* ]]; then
+  echo "Refusing an unsafe Bash startup." >&2
+  exit 126
+fi
+
+if (( EUID == 0 )); then
+  export PATH=/usr/bin
+fi
+
+if ! machine=$(uname -m) || [[ -z $machine ]]; then
+  echo "Error: cannot read the CPU architecture" >&2
+  exit 1
+fi
+
+case $machine in
+  x86_64)
+    echo x86
+    ;;
+  *)
+    echo "Error: unsupported CPU architecture '$machine' (Fristad is x86_64 only)" >&2
+    exit 1
+    ;;
+esac

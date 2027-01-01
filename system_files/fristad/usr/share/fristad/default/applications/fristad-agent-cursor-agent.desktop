@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Name=Cursor CLI
+Comment=Start Cursor CLI in a terminal
+Exec=fristad-agent --agent cursor-agent --app-id=org.fristad.cursor-agent
+Icon=fristad-agent-cursor-agent
+X-Fristad-Titlebar-Icon=fristad-agent-cursor-agent-logo
+StartupWMClass=org.fristad.cursor-agent
+Terminal=false
+Type=Application
+Categories=Development;
+X-Fristad-Dock-Click=new

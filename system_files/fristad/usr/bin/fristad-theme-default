@@ -1,0 +1,65 @@
+#!/bin/bash
+
+# fristad:summary=Print the theme a new user starts on
+# fristad:hidden=true
+
+# A theme made for this computer (one whose `hardware` file lists a
+# device-tree compatible string it matches) comes before the global default
+# bundled theme named in default/regions/global/theme. This keeps the
+# fristad-theme-available check inline now that the theme catalogs are gone:
+# a theme with colors.toml and no `hardware` file is available everywhere, and
+# one with `hardware` is available only on a matching device tree. Fristad
+# runs on x86, which has no device tree, so hardware-gated themes are skipped
+# and the global choice wins.
+
+shopt -s nullglob
+
+theme_available() {
+  local theme=$1 hardware=$2 candidate
+  [[ -f $FRISTAD_PATH/themes/$theme/colors.toml ]] || return 1
+  [[ -f $hardware ]] || return 0
+
+  local -a compatibles=()
+  mapfile -t compatibles <"$hardware"
+  (( ${#compatibles[@]} > 0 )) || return 0
+
+  local device_tree="" source
+  for source in "${FRISTAD_PROC_ROOT:-/proc}/device-tree/compatible" /sys/firmware/devicetree/base/compatible; do
+    if [[ -f $source ]]; then
+      device_tree=$(tr '\0' '\n' <"$source")
+      break
+    fi
+  done
+  [[ -n $device_tree ]] || return 1
+
+  for candidate in "${compatibles[@]}"; do
+    [[ -n $candidate ]] || continue
+    if grep -Fxq -- "$candidate" <<<"$device_tree"; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+default_theme=""
+for hardware in "$FRISTAD_PATH"/themes/*/hardware; do
+  theme=${hardware%/hardware}
+  theme=${theme##*/}
+  if [[ -z $default_theme ]] && theme_available "$theme" "$hardware"; then
+    default_theme=$theme
+  fi
+done
+
+if [[ -z $default_theme ]]; then
+  default_theme=$(<"$FRISTAD_PATH/default/regions/global/theme")
+fi
+
+# Fail loudly rather than seeding a new user on a theme that is not bundled.
+theme_dir=${default_theme,,}
+theme_dir=${theme_dir// /-}
+if [[ ! -f $FRISTAD_PATH/themes/$theme_dir/colors.toml ]]; then
+  echo "fristad-theme-default: theme '$default_theme' is not bundled" >&2
+  exit 1
+fi
+
+echo "$default_theme"

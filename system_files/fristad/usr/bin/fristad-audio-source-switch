@@ -1,0 +1,20 @@
+#!/bin/bash
+
+# fristad:summary=Cycle to the next media source and transfer playback when the current source is playing
+# fristad:args=[next|previous]
+# fristad:examples=fristad audio source switch | fristad-audio-source-switch previous
+
+direction="${1:-next}"
+
+case "$direction" in
+  next)
+    fristad-shell media sourceSwitch
+    ;;
+  previous)
+    fristad-shell media sourceSwitchPrevious
+    ;;
+  *)
+    echo "Usage: fristad-audio-source-switch [next|previous]" >&2
+    exit 1
+    ;;
+esac

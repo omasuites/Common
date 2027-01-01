@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Name=MiniMax Code
+Comment=Start MiniMax Code in a terminal
+Exec=fristad-agent --agent mcode --app-id=org.fristad.mcode
+Icon=fristad-agent-mcode
+X-Fristad-Titlebar-Icon=fristad-agent-mcode-logo
+StartupWMClass=org.fristad.mcode
+Terminal=false
+Type=Application
+Categories=Development;
+X-Fristad-Dock-Click=new

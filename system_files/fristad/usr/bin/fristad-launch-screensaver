@@ -1,0 +1,6 @@
+#!/bin/bash
+
+# fristad:summary=Launch the Fristad screensaver on every display.
+# fristad:args=[force] [options]
+
+exec /usr/lib/fristad-screensaver/fristad-screensaver "$@"

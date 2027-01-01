@@ -1,0 +1,18 @@
+#!/bin/bash
+
+# fristad:summary=Prompt for confirmation before starting an update
+
+gum style --border normal --padding "1 2" \
+  "$(fristad-i18n update.ready)" \
+  "" \
+  "• $(fristad-i18n update.cannotStop)" \
+  "• $(fristad-i18n update.connectPower)" \
+  "" \
+  "$(fristad-i18n update.whatsNew "https://github.com/HuntedRaven7/Fristad/releases/latest")"
+
+echo
+
+if ! gum confirm --affirmative "$(fristad-i18n common.yes)" --negative "$(fristad-i18n common.no)" "$(fristad-i18n update.continue)"; then
+  echo "$(fristad-i18n update.cancelled)"
+  exit 1
+fi

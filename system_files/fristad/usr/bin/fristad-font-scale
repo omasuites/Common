@@ -1,0 +1,109 @@
+#!/bin/bash
+
+# fristad:summary=Scale text across the shell, GTK, Qt and terminals together
+# fristad:args=[status|apply|reset|<px>]
+# fristad:examples=fristad font scale status | fristad font scale 14
+
+# One accessibility knob built on fristad-display-text-size (shell base-size,
+# GTK text-scaling-factor and terminal point sizes). Qt apps use qtengine's
+# font.size / fontFixed.size, which default to 11pt at the 12px shell default.
+# Keeping them in lockstep means one setting scales the whole desktop.
+
+MIN=9
+MAX=20
+SHELL_DEFAULT_PX=12
+QT_DEFAULT_PT=11
+QT_CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/qtengine/config.json"
+
+usage() {
+  echo "Usage: fristad-font-scale [status|apply|reset|<px>]"
+  echo "  status   print shell, GTK, Qt and terminal font sizes as JSON"
+  echo "  apply    reapply the current shell text size to Qt"
+  echo "  reset    return every surface to its default"
+  echo "  <px>     set text size in px ($MIN-$MAX) across every surface"
+}
+
+current_px() {
+  local shell_config="${XDG_CONFIG_HOME:-$HOME/.config}/fristad/shell.toml"
+  [[ -f $shell_config ]] || { echo "$SHELL_DEFAULT_PX"; return; }
+  awk '
+    /^[[:space:]]*\[/ { in_font = ($0 ~ /^[[:space:]]*\[font\]([[:space:]]|$)/); next }
+    in_font && /^[[:space:]]*base-size[[:space:]]*=/ {
+      v = $0
+      sub(/^[^=]*=[[:space:]]*/, "", v)
+      sub(/[[:space:]]*(#.*)?$/, "", v)
+      if (v ~ /^[0-9]+$/) { print v; exit }
+    }
+  ' "$shell_config"
+}
+
+qt_pt_for() {
+  awk -v s="$1" -v p="$QT_DEFAULT_PT" -v b="$SHELL_DEFAULT_PX" \
+    'BEGIN { printf "%d", int(s * p / b + 0.5) }'
+}
+
+set_qt_size() {
+  local pt="$1"
+  [[ -f $QT_CONFIG ]] || return 0
+
+  # Follow a dotfiles symlink, as fristad-theme-set-qt does; qtengine watches
+  # the resulting config and reloads running Qt apps when it changes.
+  local target
+  target=$(realpath "$QT_CONFIG" 2>/dev/null) || return 0
+  if [[ $(jq -r '.theme.font.size // empty' "$target" 2>/dev/null) == "$pt" &&
+        $(jq -r '.theme.fontFixed.size // empty' "$target" 2>/dev/null) == "$pt" ]]; then
+    return 0
+  fi
+
+  jq --argjson pt "$pt" '
+    if .theme then .theme.font.size = $pt else . end |
+    if .theme then .theme.fontFixed.size = $pt else . end
+  ' "$target" >"$target.fristad-font-tmp" || { rm -f "$target.fristad-font-tmp"; return 1; }
+  mv "$target.fristad-font-tmp" "$target"
+}
+
+status_json() {
+  local px factor qt_pt
+  px=$(current_px)
+  factor=$(gsettings get org.gnome.desktop.interface text-scaling-factor 2>/dev/null | tr -d "'" || true)
+  qt_pt=$(jq -r '.theme.font.size // empty' "$QT_CONFIG" 2>/dev/null || true)
+
+  jq -n --argjson px "$px" --arg factor "$factor" --arg qt "$qt_pt" \
+    '{px:$px, gtk_factor:$factor, qt_pt:($qt | tonumber? // null)}'
+}
+
+case "${1:-status}" in
+  -h | --help)
+    usage
+    exit 0
+    ;;
+  status)
+    (( $# == 1 )) || { usage; exit 1; }
+    status_json
+    exit 0
+    ;;
+  apply)
+    (( $# == 1 )) || { usage; exit 1; }
+    set_qt_size "$(qt_pt_for "$(current_px)")"
+    status_json
+    exit 0
+    ;;
+  reset)
+    (( $# == 1 )) || { usage; exit 1; }
+    fristad-display-text-size reset || exit
+    set_qt_size "$QT_DEFAULT_PT"
+    status_json
+    exit 0
+    ;;
+esac
+
+size="$1"
+if [[ ! $size =~ ^[0-9]+$ ]] || (( size < MIN || size > MAX )); then
+  echo "Size must be an integer between $MIN and $MAX (px)." >&2
+  usage >&2
+  exit 1
+fi
+
+fristad-display-text-size "$size" || exit
+set_qt_size "$(qt_pt_for "$size")"
+status_json

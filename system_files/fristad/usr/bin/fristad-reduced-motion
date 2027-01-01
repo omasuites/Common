@@ -1,0 +1,111 @@
+#!/bin/bash
+
+# fristad:summary=Reduce motion across Hyprland, the shell, GTK and Qt
+# fristad:args=[toggle|on|off|status|apply]
+# fristad:examples=fristad reduced motion on | fristad reduced motion status
+
+# A persisted accessibility setting, independent of the CPU-only animations
+# toggle. The shell's Style watches the state directory and disables every
+# Style.duration() animation as soon as the flag appears, Hyprland's animations
+# are disabled via the standard no-animations toggle, and GTK/XSettings apps
+# follow org.gnome.desktop.interface enable-animations. Qt apps on qtengine
+# follow the same GNOME/XSettings animation preference.
+
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/fristad/accessibility"
+FLAG="$STATE_DIR/reduced-motion"
+GKEY_SCHEMA="org.gnome.desktop.interface"
+GKEY_NAME="enable-animations"
+SOFTWARE_RENDERING="$XDG_RUNTIME_DIR/hypr/${HYPRLAND_INSTANCE_SIGNATURE:-}/fristad-software-rendering"
+
+usage() {
+  echo "Usage: fristad-reduced-motion [toggle|on|off|status|apply]"
+}
+
+enabled() {
+  [[ -f $FLAG ]]
+}
+
+set_gtk() {
+  local value="$1"
+  gsettings set "$GKEY_SCHEMA" "$GKEY_NAME" "$value" 2>/dev/null || true
+}
+
+set_hyprland() {
+  local value="$1"
+  # A CPU-rendered session already has animations off; don't clear the
+  # no-animations flag behind its back when turning reduced motion off.
+  if [[ $value == "off" && -e $SOFTWARE_RENDERING ]]; then
+    return 0
+  fi
+  fristad-hyprland-toggle no-animations "$value"
+}
+
+enable() {
+  mkdir -p "$STATE_DIR"
+  touch "$FLAG"
+  set_gtk false
+  set_hyprland on
+}
+
+disable() {
+  rm -f "$FLAG"
+  set_gtk true
+  set_hyprland off
+}
+
+status_json() {
+  local gtk="true" hyprland="true"
+  gtk=$(gsettings get "$GKEY_SCHEMA" "$GKEY_NAME" 2>/dev/null | tr -d "'" || true)
+  if fristad-hyprland-animations-off 2>/dev/null; then
+    hyprland="false"
+  fi
+  if enabled; then
+    printf '{"enabled":true,"hyprland_animations":%s,"gtk_animations":%s}\n' "$hyprland" "$gtk"
+  else
+    printf '{"enabled":false,"hyprland_animations":%s,"gtk_animations":%s}\n' "$hyprland" "$gtk"
+  fi
+}
+
+case "${1:-status}" in
+  -h | --help)
+    echo "Usage: fristad-reduced-motion [toggle|on|off|status|apply]"
+    exit 0
+    ;;
+  status)
+    (( $# == 1 )) || { usage; exit 1; }
+    status_json
+    ;;
+  apply)
+    # Boot-time reapplication: restore the persisted preference once the
+    # session's dconf and Hyprland are up.
+    (( $# == 1 )) || { usage; exit 1; }
+    if enabled; then
+      set_gtk false
+      set_hyprland on
+    fi
+    status_json
+    ;;
+  on)
+    (( $# == 1 )) || { usage; exit 1; }
+    enable
+    status_json
+    ;;
+  off)
+    (( $# == 1 )) || { usage; exit 1; }
+    disable
+    status_json
+    ;;
+  toggle)
+    (( $# == 1 )) || { usage; exit 1; }
+    if enabled; then
+      disable
+    else
+      enable
+    fi
+    status_json
+    ;;
+  *)
+    usage
+    exit 1
+    ;;
+esac

@@ -1,0 +1,28 @@
+#!/bin/bash
+
+# fristad:summary=Edit, set, or reset screensaver branding
+# fristad:group=branding
+# fristad:name=screensaver
+# fristad:args=<image|text|reset>
+# fristad:examples=fristad branding screensaver image | fristad branding screensaver text | fristad branding screensaver reset
+
+set -euo pipefail
+
+case "${1:-}" in
+image)
+  image=$(fristad-file-select --title "$(fristad-i18n branding.pickScreensaverImage)" --extensions "png svg")
+  if fristad-transcode-ascii "$image" ~/.config/fristad/branding/screensaver.txt; then
+    fristad-launch-screensaver force >/dev/null 2>&1
+  fi
+  ;;
+text)
+  fristad-launch-editor ~/.config/fristad/branding/screensaver.txt >/dev/null 2>&1 && fristad-launch-screensaver force >/dev/null 2>&1
+  ;;
+reset)
+  cp "$FRISTAD_PATH/logo.txt" ~/.config/fristad/branding/screensaver.txt && fristad-launch-screensaver force >/dev/null 2>&1
+  ;;
+*)
+  echo "Usage: fristad-branding-screensaver <image|text|reset>" >&2
+  exit 1
+  ;;
+esac

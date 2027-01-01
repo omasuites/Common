@@ -1,0 +1,32 @@
+#!/bin/bash
+
+# fristad:summary=Print the directory holding a theme, preferring a user-installed copy
+# fristad:args=<theme-name>
+# fristad:examples=fristad theme dir tokyo-night
+
+theme="${1:-}"
+
+if [[ -z $theme ]]; then
+  echo "Usage: fristad-theme-dir <theme-name>" >&2
+  exit 1
+fi
+
+if [[ $theme == .* || $theme == */* ]]; then
+  echo "Invalid theme name: $1" >&2
+  exit 1
+fi
+
+# A folder of exactly the given name wins, so a hand-made "My Theme" or "Gruvbox" is reachable;
+# otherwise the name fristad-theme-list shows (Tokyo Night) is turned back into its folder (tokyo-night).
+if [[ ! -d $HOME/.config/fristad/themes/$theme && ! -d $FRISTAD_PATH/themes/$theme ]]; then
+  theme=$(tr '[:upper:]' '[:lower:]' <<< "$theme" | tr ' ' '-')
+fi
+
+if [[ -d $HOME/.config/fristad/themes/$theme ]]; then
+  echo "$HOME/.config/fristad/themes/$theme"
+elif [[ -d $FRISTAD_PATH/themes/$theme ]]; then
+  echo "$FRISTAD_PATH/themes/$theme"
+else
+  echo "Theme '$theme' does not exist" >&2
+  exit 1
+fi

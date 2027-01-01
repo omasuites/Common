@@ -3,6 +3,7 @@
 # CI turns that into one deduplicated issue (scripts/warn-issue.sh).
 # Tools that are not installed are reported as SKIPPED, never as passing.
 set -uo pipefail
+IFS=$'\n'
 cd "$(dirname "$0")/.."
 found=0
 warn() { echo "WARN: $*"; found=1; }
@@ -24,7 +25,7 @@ fi
 
 qml=$(pick '\.qml$')
 if [ -n "$qml" ]; then
-  if command -v qmllint >/dev/null; then echo "$qml" | xargs qmllint || warn "qmllint findings"; else skip qmllint; fi
+  if command -v qmllint >/dev/null; then echo "$qml" | xargs -d '\n' qmllint || warn "qmllint findings"; else skip qmllint; fi
 fi
 
 for f in $(pick '\.json$'); do python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$f" 2>/dev/null || warn "invalid JSON: $f"; done
@@ -35,7 +36,7 @@ if [ -n "$yml" ]; then
 fi
 desk=$(pick '\.desktop$')
 if [ -n "$desk" ]; then
-  if command -v desktop-file-validate >/dev/null; then echo "$desk" | xargs desktop-file-validate || warn "desktop-file-validate findings"; else skip desktop-file-validate; fi
+  if command -v desktop-file-validate >/dev/null; then echo "$desk" | xargs -d '\n' desktop-file-validate || warn "desktop-file-validate findings"; else skip desktop-file-validate; fi
 fi
 
 # Brewfile: every non-comment line must be a known directive with a quoted name.

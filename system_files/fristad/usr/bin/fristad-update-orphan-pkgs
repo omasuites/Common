@@ -1,0 +1,39 @@
+#!/bin/bash
+
+# fristad:summary=Review and optionally remove orphaned system packages after updates
+# fristad:args=[-y]
+# fristad:examples=fristad update orphan-pkgs | fristad update orphan-pkgs -y
+# fristad:requires-sudo=true
+
+set -e
+
+# Only native orphans are auto-removed. Foreign (AUR/paru) packages are often
+# deliberately installed dependencies of other AUR packages that pacman cannot
+# see, so they are left alone.
+mapfile -t foreign < <(pacman -Qqm 2>/dev/null || true)
+mapfile -t native_orphans < <(pacman -Qtdq 2>/dev/null || true)
+orphans=()
+for pkg in "${native_orphans[@]}"; do
+  [[ " ${foreign[*]:-} " == *" $pkg "* ]] || orphans+=("$pkg")
+done
+(( ${#orphans[@]} )) || exit 0
+
+echo -e "\e[32m\n$(fristad-i18n update.orphans)\e[0m"
+printf '  %s\n' "${orphans[@]}"
+echo
+
+if [[ ${1:-} != "-y" && ( ! -t 0 || ! -t 1 ) ]]; then
+  echo "$(fristad-i18n --count "${#orphans[@]}" update.orphansFound "${#orphans[@]}" fristad-update-orphan-pkgs)"
+  echo
+  exit 0
+fi
+
+if [[ ${1:-} != "-y" ]] && ! gum confirm --default=false --affirmative "$(fristad-i18n common.yes)" --negative "$(fristad-i18n common.no)" "$(fristad-i18n --count "${#orphans[@]}" update.removeOrphans "${#orphans[@]}")"; then
+  echo "$(fristad-i18n update.keepingOrphans)"
+  echo
+  exit 0
+fi
+
+echo -e "\e[32m\n$(fristad-i18n update.removingOrphans)\e[0m"
+fristad-pkg-drop "${orphans[@]}"
+echo

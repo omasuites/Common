@@ -1,0 +1,536 @@
+#!/bin/bash
+
+# fristad:summary=Check system health (pacman, Gems, Flatpak, paru, config, services, snapshots, disk) and offer fixes
+# fristad:args=[--quick] [--fix] [--yes] [--json] [--list] [check...]
+# fristad:examples=fristad doctor | fristad doctor --fix | fristad doctor --json
+
+# A paste-able health report for a rolling Arch system with Fristad packages
+# from Gems. Every check reports ok, warn, fail or skip with a plain-language
+# explanation, never a raw command failure. --fix applies fixes that cannot
+# lose user data and asks before removing anything.
+#
+# Exit codes are meant for callers such as an update safety check:
+#   0  every check is ok or skipped
+#   1  warnings only (non-blocking)
+#   2  at least one failure (blocking)
+#   3  usage error
+
+set -uo pipefail
+
+OK=0 WARN=1 FAIL=2 SKIP=77
+
+CHECKS=(
+  pacman-db pacman-locks gems-repo gems-key flatpak-remotes
+  paru-state config-symlinks config-drift failed-units snapshots disk-space
+)
+
+declare -A SUMMARY=(
+  [pacman-db]="Pacman can read its package database"
+  [pacman-locks]="No stale or active pacman database lock"
+  [gems-repo]="The configured Gems repository answers"
+  [gems-key]="The Gems signing key is trusted by pacman"
+  [flatpak-remotes]="Flathub is configured as a Flatpak remote"
+  [paru-state]="The AUR helper can read package state"
+  [config-symlinks]="No broken symlinks in ~/.config/fristad"
+  [config-drift]="User config differences from shipped defaults"
+  [failed-units]="No failed systemd units"
+  [snapshots]="Snapper rollback points exist and have room"
+  [disk-space]="Enough free space on the root filesystem"
+)
+
+# Fixture roots for tests; in a session these are the ordinary system paths.
+home=${FRISTAD_DOCTOR_HOME:-$HOME}
+config_dir=${FRISTAD_DOCTOR_CONFIG:-$home/.config/fristad}
+user_config=${FRISTAD_DOCTOR_USER_CONFIG:-$home/.config}
+shipped_config=${FRISTAD_DOCTOR_SHIPPED_CONFIG:-${FRISTAD_PATH:+$FRISTAD_PATH/config}}
+pacman_conf=${FRISTAD_DOCTOR_PACMAN_CONF:-/etc/pacman.conf}
+pacman_db=${FRISTAD_DOCTOR_PACMAN_DB:-/var/lib/pacman/local}
+pacman_lock=${FRISTAD_DOCTOR_PACMAN_LOCK:-/var/lib/pacman/db.lck}
+gems_key=${FRISTAD_DOCTOR_GEMS_KEY:-652ACCB51DC2BF37158B7E350ECBDB17AEE9F8E7}
+arch=${FRISTAD_DOCTOR_ARCH:-$(uname -m)}
+disk_path=${FRISTAD_DOCTOR_DISK_PATH:-/}
+snapper_conf=${FRISTAD_DOCTOR_SNAPPER_CONF:-/etc/snapper/configs/root}
+
+usage() {
+  echo "Usage: fristad-doctor [--quick] [--fix] [--yes] [--json] [--list] [check...]"
+  echo "Checks: ${CHECKS[*]}"
+  echo "Exit codes: 0 ok, 1 warnings, 2 failures, 3 usage error"
+}
+
+gems_server_from_conf() {
+  [[ -f $pacman_conf ]] || return 1
+  awk -v arch="$arch" '
+    /^[[:space:]]*\[/ {
+      section = $0
+      gsub(/^[[:space:]]*\[|\][[:space:]]*$/, "", section)
+      next
+    }
+    section == "gems" && /^[[:space:]]*Server[[:space:]]*=/ {
+      sub(/^[[:space:]]*Server[[:space:]]*=[[:space:]]*/, "")
+      sub(/[[:space:]]*#.*$/, "")
+      gsub(/\$arch/, arch)
+      print
+      exit
+    }
+  ' "$pacman_conf"
+}
+
+check_pacman_db() {
+  local count
+  [[ -d $pacman_db ]] || {
+    echo "Pacman's package database directory is missing ($pacman_db)"
+    return "$FAIL"
+  }
+  if ! count=$(LC_ALL=C timeout 10s pacman -Q 2>/dev/null | wc -l); then
+    echo "Pacman cannot read its package database; try 'sudo pacman-db-upgrade'"
+    return "$FAIL"
+  fi
+  echo "Pacman database is readable ($count installed packages)"
+  return "$OK"
+}
+
+lock_process_alive() {
+  local pid="$1"
+  [[ $pid =~ ^[0-9]+$ ]] || return 1
+  kill -0 "$pid" 2>/dev/null
+}
+
+check_pacman_locks() {
+  local pid=""
+  [[ -e $pacman_lock ]] || {
+    echo "No pacman database lock is held"
+    return "$OK"
+  }
+  { pid=$(<"$pacman_lock"); } 2>/dev/null || true
+  if ! [[ $pid =~ ^[0-9]+$ ]]; then
+    echo "Pacman's lock file has no valid PID; 'fristad doctor --fix' can remove the stale lock"
+    return "$FAIL"
+  fi
+  if lock_process_alive "$pid"; then
+    echo "Pacman's database is locked by running process $pid; wait for it to finish"
+    return "$FAIL"
+  fi
+  echo "Pacman's lock file points at finished process $pid; 'fristad doctor --fix' can remove the stale lock"
+  return "$WARN"
+}
+
+check_gems_repo() {
+  local server url
+  server=${FRISTAD_DOCTOR_GEMS_URL:-$(gems_server_from_conf)}
+  if [[ -z $server ]]; then
+    echo "Gems is not configured in $pacman_conf; choose a channel with 'ujust channel-stable' or 'ujust channel-testing'"
+    return "$FAIL"
+  fi
+  url="${server%/}/gems.db"
+  if ! LC_ALL=C timeout 8s curl -fsS -o /dev/null -- "$url" 2>/dev/null; then
+    echo "Gems is unreachable ($server); Fristad package updates will fail until it returns"
+    return "$FAIL"
+  fi
+  echo "Gems is reachable ($server)"
+  return "$OK"
+}
+
+check_gems_key() {
+  local keys
+  if ! keys=$(LC_ALL=C timeout 8s sudo -n gpg --homedir /etc/pacman.d/gnupg --no-permission-warning --batch --with-colons --list-keys "$gems_key" 2>/dev/null); then
+    echo "Could not inspect pacman's keyring without sudo; run 'fristad doctor' from a sudo-enabled session"
+    return "$SKIP"
+  fi
+  if [[ $keys != *"pub:"* ]]; then
+    echo "Gems' signing key is not trusted; 'fristad doctor --fix' can refresh the keyring"
+    return "$FAIL"
+  fi
+  echo "Gems' signing key is trusted in pacman's keyring"
+  return "$OK"
+}
+
+check_flatpak_remotes() {
+  local remotes
+  if ! command -v flatpak >/dev/null 2>&1; then
+    echo "Flatpak is not installed, so Flatpak apps are unavailable"
+    return "$SKIP"
+  fi
+  if ! remotes=$(LC_ALL=C timeout 8s flatpak remotes --columns=name 2>/dev/null); then
+    echo "Flatpak could not list its remotes"
+    return "$FAIL"
+  fi
+  if [[ $remotes != *flathub* ]]; then
+    echo "Flathub is not configured; 'fristad doctor --fix' can add the remote"
+    return "$WARN"
+  fi
+  echo "Flathub is configured as a Flatpak remote"
+  return "$OK"
+}
+
+check_paru_state() {
+  local cache="${FRISTAD_DOCTOR_PARU_CACHE:-$home/.cache/paru}"
+  local -a locks=()
+  if ! command -v paru >/dev/null 2>&1; then
+    echo "paru is not installed, so AUR helpers are unavailable"
+    return "$SKIP"
+  fi
+  if ! LC_ALL=C timeout 10s paru -Q >/dev/null 2>&1; then
+    echo "paru cannot read the installed package database"
+    return "$FAIL"
+  fi
+  if [[ -d $cache ]]; then
+    while IFS= read -r -d '' lock; do
+      locks+=("$lock")
+    done < <(find "$cache" -name '*.lock' -print0 2>/dev/null)
+  fi
+  if (( ${#locks[@]} > 0 )); then
+    echo "paru has ${#locks[@]} leftover clone lock file(s); remove them from $cache if no AUR build is running"
+    return "$WARN"
+  fi
+  echo "paru reads the package database cleanly"
+  return "$OK"
+}
+
+broken_link_count() {
+  local link count=0
+  [[ -d $config_dir ]] || return 0
+  while IFS= read -r -d '' link; do
+    (( count += 1 ))
+  done < <(find "$config_dir" -xtype l -print0 2>/dev/null)
+  printf '%s' "$count"
+}
+
+check_config_symlinks() {
+  local count
+  if [[ ! -d $config_dir ]]; then
+    echo "No ~/.config/fristad directory exists to inspect"
+    return "$SKIP"
+  fi
+  count=$(broken_link_count)
+  if (( count > 0 )); then
+    echo "$count broken symlink(s) in ~/.config/fristad; 'fristad doctor --fix' removes them after confirmation"
+    return "$FAIL"
+  fi
+  echo "No broken symlinks in ~/.config/fristad"
+  return "$OK"
+}
+
+check_config_drift() {
+  if [[ -z $shipped_config || ! -d $shipped_config || ! -d $user_config ]]; then
+    echo "Fristad's shipped defaults are not available to compare against"
+    return "$SKIP"
+  fi
+  local file rel user_file total=0 changed=0
+  while IFS= read -r -d '' file; do
+    rel=${file#"$shipped_config"/}
+    user_file="$user_config/$rel"
+    [[ -f $user_file ]] || continue
+    (( total += 1 ))
+    cmp -s -- "$file" "$user_file" || (( changed += 1 ))
+  done < <(find "$shipped_config" -type f -print0 2>/dev/null)
+  if (( total == 0 )); then
+    echo "No shipped config files to compare against"
+    return "$SKIP"
+  fi
+  if (( changed > 0 )); then
+    echo "$changed of $total config files differ from shipped defaults (custom changes are expected; 'fristad reinstall configs' resets them)"
+    return "$WARN"
+  fi
+  echo "All $total config files match shipped defaults"
+  return "$OK"
+}
+
+check_failed_units() {
+  local out unit
+  local -a units=()
+  if ! out=$(LC_ALL=C timeout 10s systemctl --failed --no-legend --plain 2>/dev/null); then
+    echo "systemctl could not list failed units"
+    return "$SKIP"
+  fi
+  while read -r unit _; do
+    [[ -n $unit ]] && units+=("$unit")
+  done <<<"$out"
+  if (( ${#units[@]} > 0 )); then
+    echo "${#units[@]} failed systemd unit(s): $(printf '%s ' "${units[@]}") — inspect with 'systemctl --failed'"
+    return "$FAIL"
+  fi
+  echo "No failed systemd units"
+  return "$OK"
+}
+
+snapshot_count() {
+  local count
+  command -v snapper >/dev/null 2>&1 || return 1
+  count=$(LC_ALL=C timeout 10s snapper -c root list --csvout 2>/dev/null | tail -n +2 | grep -c . || true)
+  [[ $count =~ ^[0-9]+$ ]] || count=0
+  printf '%s' "$count"
+}
+
+check_snapshots() {
+  local count limit=5 configured
+  if ! command -v snapper >/dev/null 2>&1; then
+    echo "Snapper is not installed, so there are no pre-update rollback points"
+    return "$SKIP"
+  fi
+  count=$(snapshot_count)
+  if [[ -f $snapper_conf ]]; then
+    configured=$(sed -n 's/^NUMBER_LIMIT="\?\([0-9]*\)"\?.*/\1/p' "$snapper_conf" | head -1)
+    [[ $configured =~ ^[0-9]+$ ]] && limit=$configured
+  fi
+  if (( count == 0 )); then
+    echo "No Snapper snapshots exist; 'fristad doctor --fix' can create a rollback point"
+    return "$WARN"
+  fi
+  if (( count >= limit )); then
+    echo "$count Snapper snapshots (at the keep-$limit limit; oldest snapshots are pruned first)"
+    return "$WARN"
+  fi
+  echo "$count Snapper snapshots (keep-$limit limit)"
+  return "$OK"
+}
+
+check_disk_space() {
+  local avail_k gib
+  avail_k=$(LC_ALL=C timeout 8s df -Pk -- "$disk_path" 2>/dev/null | awk 'NR == 2 {print $4}')
+  [[ $avail_k =~ ^[0-9]+$ ]] || {
+    echo "Could not read free disk space on $disk_path"
+    return "$SKIP"
+  }
+  gib=$(( avail_k / 1024 / 1024 ))
+  if (( avail_k < 2 * 1024 * 1024 )); then
+    echo "Only ${gib} GiB free on $disk_path; updates and snapshots need at least 2 GiB"
+    return "$FAIL"
+  fi
+  if (( avail_k < 10 * 1024 * 1024 )); then
+    echo "${gib} GiB free on $disk_path; Fristad updates want at least 10 GiB free"
+    return "$WARN"
+  fi
+  echo "${gib} GiB free on $disk_path"
+  return "$OK"
+}
+
+# A fix that removes user data asks first unless --yes; safe fixes run directly.
+fix_kind() {
+  local id="$1" pid="" count
+  case "$id" in
+    pacman-locks)
+      [[ -e $pacman_lock ]] || return 0
+      { pid=$(<"$pacman_lock"); } 2>/dev/null || true
+      if ! [[ $pid =~ ^[0-9]+$ ]] || ! lock_process_alive "$pid"; then
+        echo safe
+      fi
+      ;;
+    gems-key | flatpak-remotes)
+      echo safe
+      ;;
+    config-symlinks)
+      (( $(broken_link_count) > 0 )) && echo confirm
+      ;;
+    snapshots)
+      count=$(snapshot_count 2>/dev/null || echo 1)
+      (( count == 0 )) && echo safe
+      ;;
+  esac
+}
+
+apply_fix() {
+  local id="$1" pid="" result=0 link
+  case "$id" in
+    pacman-locks)
+      # Re-check the PID at fix time: a transaction may have started since the check.
+      { pid=$(<"$pacman_lock"); } 2>/dev/null || true
+      if ! [[ $pid =~ ^[0-9]+$ ]] || ! lock_process_alive "$pid"; then
+        sudo -n rm -f -- "$pacman_lock" || result=1
+      else
+        echo "Pacman's database is now locked by running process $pid; nothing was removed" >&2
+        result=1
+      fi
+      ;;
+    gems-key)
+      fristad-update-keyring --local || result=1
+      ;;
+    flatpak-remotes)
+      fristad-flatpak-ensure-flathub || result=1
+      ;;
+    config-symlinks)
+      while IFS= read -r -d '' link; do
+        if [[ -L $link && ! -e $link ]]; then
+          rm -f -- "$link" || result=1
+        fi
+      done < <(find "$config_dir" -xtype l -print0 2>/dev/null)
+      ;;
+    snapshots)
+      fristad-snapshot create || result=1
+      ;;
+  esac
+  return $result
+}
+
+confirm_fix() {
+  local id="$1" question
+  [[ $yes == "true" ]] && return 0
+  # Never block or write a prompt into machine-readable output.
+  [[ $json == "true" ]] && return 1
+  [[ -t 0 ]] || return 1
+  case "$id" in
+    config-symlinks)
+      question="Remove $(broken_link_count) broken symlink(s) in ~/.config/fristad?"
+      ;;
+    *)
+      question="Apply fix for $id?"
+      ;;
+  esac
+  gum confirm "$question" >/dev/null 2>&1
+}
+
+run_checks() {
+  local check detail status result
+  for check in "${selected[@]}"; do
+    detail=$("check_${check//-/_}")
+    status=$?
+    case $status in
+      "$OK") result=ok ;;
+      "$WARN") result=warn ;;
+      "$FAIL") result=fail ;;
+      *) result=skip ;;
+    esac
+    jq -nc --arg id "$check" --arg status "$result" --arg detail "$detail" \
+      '{id: $id, status: $status, detail: $detail}'
+  done
+}
+
+# Keep the report safe to paste into a public issue.
+redact() {
+  local host user
+  host=$(uname -n 2>/dev/null)
+  user=$(id -un 2>/dev/null)
+  jq --arg host "$host" --arg user "$user" '
+    def escape: gsub("(?<c>[.*+?^${}()|\\[\\]\\\\/-])"; "\\\(.c)");
+    ([{word: $host, as: "<host>"}, {word: ($host | split(".")[0]), as: "<host>"}, {word: $user, as: "<user>"}]
+      | map(select((.word | length >= 3) and (.word | ascii_downcase) != "fristad"))) as $words
+    | def scrub:
+        reduce $words[] as $w (.; gsub("(?<![a-z0-9])" + ($w.word | escape) + "(?![a-z0-9])"; $w.as; "i"));
+    .checks |= map(.detail |= scrub)
+    | .fixes_applied |= map(scrub)
+    | .fixes_pending |= map(scrub)'
+}
+
+render_text() {
+  jq -r '
+    "Fristad doctor\n",
+    (.checks[] | "  \(.status + " " * (4 - (.status | length)))  \(.id | . + " " * (17 - length))\(.detail)"),
+    "",
+    (if (.fixes_applied | length) > 0 then
+      (.fixes_applied[] | "Fixed: \(.)"), ""
+     else empty end),
+    (if (.fixes_pending | length) > 0 then
+      (.fixes_pending[] | "Needs confirmation: \(.)"), ""
+     else empty end),
+    "\(.counts.ok) ok, \(.counts.warn) warning(s), \(.counts.fail) failure(s), \(.counts.skip) skipped"
+  '
+}
+
+build_report() {
+  local checks applied pending
+  checks=$(run_checks | jq -sc .)
+  applied=$(printf '%s\n' "${fixes_applied[@]}" | jq -R . | jq -sc 'map(select(length > 0))')
+  pending=$(printf '%s\n' "${fixes_pending[@]}" | jq -R . | jq -sc 'map(select(length > 0))')
+  jq -n \
+    --argjson checks "$checks" \
+    --argjson applied "$applied" \
+    --argjson pending "$pending" \
+    '{
+      version: 1,
+      counts: {
+        ok: ([$checks[] | select(.status == "ok")] | length),
+        warn: ([$checks[] | select(.status == "warn")] | length),
+        fail: ([$checks[] | select(.status == "fail")] | length),
+        skip: ([$checks[] | select(.status == "skip")] | length)
+      },
+      checks: $checks,
+      fixes_applied: $applied,
+      fixes_pending: $pending,
+      exit_code: (if any($checks[]; .status == "fail") then 2
+                  elif any($checks[]; .status == "warn") then 1
+                  else 0 end)
+    }' | redact
+}
+
+fix=false
+yes=false
+json=false
+list=false
+selected=()
+
+while (( $# > 0 )); do
+  case "$1" in
+    --fix) fix=true ;;
+    --yes) yes=true ;;
+    --json) json=true ;;
+    --quick) selected=(pacman-db pacman-locks gems-repo gems-key disk-space) ;;
+    --list) list=true ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    -*)
+      echo "Unknown option for fristad doctor: $1" >&2
+      usage >&2
+      exit 3
+      ;;
+    *)
+      if [[ -n ${SUMMARY[$1]:-} ]]; then
+        selected+=("$1")
+      else
+        echo "Unknown doctor check: $1" >&2
+        usage >&2
+        exit 3
+      fi
+      ;;
+  esac
+  shift
+done
+
+if [[ $list == "true" ]]; then
+  for check in "${CHECKS[@]}"; do
+    printf '%-16s %s\n' "$check" "${SUMMARY[$check]}"
+  done
+  exit 0
+fi
+
+(( ${#selected[@]} )) || selected=("${CHECKS[@]}")
+
+# Always report in canonical check order, whatever order checks were named.
+canonical_selected=()
+for check in "${CHECKS[@]}"; do
+  [[ " ${selected[*]} " == *" $check "* ]] && canonical_selected+=("$check")
+done
+selected=("${canonical_selected[@]}")
+
+declare -a fixes_applied=() fixes_pending=()
+report=$(build_report)
+
+if [[ $fix == "true" ]]; then
+  while IFS= read -r id; do
+    [[ -n $id ]] || continue
+    kind=$(fix_kind "$id")
+    [[ -n $kind ]] || continue
+    if [[ $kind == "confirm" ]] && ! confirm_fix "$id"; then
+      fixes_pending+=("Confirm to apply fix for $id")
+      continue
+    fi
+    if output=$(apply_fix "$id" 2>&1); then
+      fixes_applied+=("Applied fix for $id")
+      if [[ $json != "true" && -n $output ]]; then
+        printf '%s\n' "$output" >&2
+      fi
+    else
+      [[ $json == "true" || -z $output ]] || printf '%s\n' "$output" >&2
+      fixes_pending+=("Could not apply fix for $id automatically")
+    fi
+  done < <(jq -r '.checks[] | select(.status == "fail" or .status == "warn") | .id' <<<"$report")
+  report=$(build_report)
+fi
+
+if [[ $json == "true" ]]; then
+  printf '%s\n' "$report"
+else
+  render_text <<<"$report"
+fi
+
+exit "$(jq -r '.exit_code' <<<"$report")"

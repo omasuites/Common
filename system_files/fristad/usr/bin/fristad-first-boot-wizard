@@ -1,0 +1,497 @@
+#!/bin/bash
+
+# fristad:summary=Guided first-login setup for theme, apps, tools, channel and defaults
+# fristad:args=[--rerun] [--skip] [--status] [--drain-flatpaks]
+# fristad:hidden=true
+
+# Terminal gum-style wizard so first login does not depend on the shell or a
+# working compositor. Every step calls a fristad-* internal; bundled choices
+# (theme, mise opt-in/out, editor, channel pick) work offline, and Flatpak
+# installs that cannot reach Flathub are queued until NetworkManager reports a
+# connection. Choices are recorded in ~/.local/state/fristad/first-boot.toml
+# for backup/restore (#30); no account or telemetry is involved.
+#
+# When the setup TUI (setup/, issue #57) already collected the choices, they
+# wait in ~/.local/state/fristad/setup/choices.toml. The wizard then applies
+# them without prompting, through the same code paths as the interactive run.
+
+STATE_DIR="$HOME/.local/state/fristad"
+STATE_FILE="$STATE_DIR/first-boot.toml"
+PENDING_DIR="$STATE_DIR/first-boot"
+FLATPAK_QUEUE="$PENDING_DIR/flatpak.pending"
+DONE_MARKER="first-boot-wizard"
+PRESET_FILE="$STATE_DIR/setup/choices.toml"
+PRESET=0
+
+# Only these Flatpak IDs can ever be installed from the wizard.
+FLATPAK_APPS=(
+  com.google.Chrome
+  be.alexandervanhee.gradia
+  com.discordapp.Discord
+)
+FLATPAK_LABELS=(
+  "com.google.Chrome — Google Chrome (default browser)"
+  "be.alexandervanhee.gradia — Gradia (screenshots)"
+  "com.discordapp.Discord — Discord (chat)"
+)
+EDITOR_CHOICES=(nvim code zed helix vim emacs cursor sublime_text)
+CHANNEL_CHOICES=(stable testing)
+
+usage() {
+  cat <<USAGE
+Usage: fristad-first-boot-wizard [--rerun] [--skip] [--status] [--drain-flatpaks]
+
+Run once on first login (skippable), or re-run with --rerun / 'ujust first-boot'.
+Choices are saved in $STATE_FILE.
+USAGE
+}
+
+toml_quote() {
+  local value=$1
+  value=${value//\\/\\\\}
+  value=${value//\"/\\\"}
+  printf '"%s"' "$value"
+}
+
+toml_array() {
+  local item quoted='['
+  for item in "$@"; do
+    if [[ $quoted == '[' ]]; then
+      quoted+="$(toml_quote "$item")"
+    else
+      quoted+=", $(toml_quote "$item")"
+    fi
+  done
+  printf '%s]' "$quoted"
+}
+
+state_value() {
+  local key=$1 file=${2:-$STATE_FILE}
+  [[ -f $file ]] || return 1
+  awk -v key="$key" '
+    $0 == key " = true" || $0 == key " = false" { print $3; exit }
+    $0 ~ "^" key " = \"" { sub(/^[^=]*= "/, ""); sub(/"$/, ""); print; exit }
+  ' "$file"
+}
+
+write_state() {
+  local status="$1" theme="$2" dev_tools="$3" gaming="$4" channel="$5" \
+    channel_pending="$6" browser="$7" editor="$8"
+  shift 8
+  local -a flatpaks=("$@") pending=()
+  local app
+
+  if [[ -f $FLATPAK_QUEUE ]]; then
+    while IFS= read -r app; do
+      [[ -n $app ]] && pending+=("$app")
+    done <"$FLATPAK_QUEUE"
+  fi
+
+  mkdir -p "$STATE_DIR"
+  {
+    printf 'version = 1\n'
+    printf 'status = %s\n' "$(toml_quote "$status")"
+    printf 'theme = %s\n' "$(toml_quote "$theme")"
+    printf 'flatpaks = %s\n' "$(toml_array "${flatpaks[@]}")"
+    printf 'flatpaks_pending = %s\n' "$(toml_array "${pending[@]}")"
+    printf 'dev_tools = %s\n' "$dev_tools"
+    printf 'gaming = %s\n' "$gaming"
+    printf 'channel = %s\n' "$(toml_quote "$channel")"
+    [[ -z $channel_pending ]] || printf 'channel_pending = %s\n' "$(toml_quote "$channel_pending")"
+    printf 'browser = %s\n' "$(toml_quote "$browser")"
+    printf 'editor = %s\n' "$(toml_quote "$editor")"
+  } >"$STATE_FILE"
+}
+
+queue_flatpaks() {
+  local app existing='' wanted
+  (( $# > 0 )) || return 0
+  mkdir -p "$PENDING_DIR"
+  [[ -f $FLATPAK_QUEUE ]] && existing=$(<"$FLATPAK_QUEUE")
+  {
+    for wanted in "$@"; do
+      if [[ " $existing " != *" $wanted "* ]]; then
+        printf '%s\n' "$wanted"
+      fi
+    done
+  } >>"$FLATPAK_QUEUE"
+}
+
+# NetworkManager waits on a D-Bus connection signal inside nm-online rather
+# than polling. The backoff only handles NM being stopped, which makes
+# nm-online return immediately (the same pattern as first-run/wifi.sh).
+wait_for_network() {
+  local timeout="$1" started
+  if nm-online -q -x -t "$timeout"; then
+    return 0
+  fi
+  if (( timeout <= 30 )); then
+    return 1
+  fi
+  while true; do
+    started=$SECONDS
+    if nm-online -q -t "$timeout"; then
+      return 0
+    fi
+    (( SECONDS - started < 5 )) && sleep 5
+  done
+}
+
+set_chrome_default_if_chosen() {
+  local browser
+  browser=$(state_value browser || true)
+  if [[ $browser == "chrome" ]] && flatpak info com.google.Chrome >/dev/null 2>&1; then
+    fristad-default-browser chrome </dev/null >/dev/null 2>&1 || true
+  fi
+}
+
+# One implementation for both the wizard's install pass and the deferred
+# drain: anything that fails to install stays in the pending queue.
+install_flatpak_app() {
+  local app="$1"
+  if flatpak info "$app" >/dev/null 2>&1; then
+    return 0
+  fi
+  if ! wait_for_network 5; then
+    return 1
+  fi
+  if flatpak install --user -y --noninteractive flathub "$app" </dev/null; then
+    [[ $app == com.google.Chrome ]] && set_chrome_default_if_chosen
+    return 0
+  fi
+  return 1
+}
+
+# Keep the recorded state honest after a deferred install succeeds.
+sync_pending_state() {
+  [[ -f $STATE_FILE ]] || return 0
+  local -a pending=()
+  local app line
+  if [[ -f $FLATPAK_QUEUE ]]; then
+    while IFS= read -r app; do
+      [[ -n $app ]] && pending+=("$app")
+    done <"$FLATPAK_QUEUE"
+  fi
+  line="flatpaks_pending = $(toml_array "${pending[@]}")"
+  local updated
+  updated=$(awk -v replacement="$line" '
+    /^flatpaks_pending = / { print replacement; next }
+    { print }
+  ' "$STATE_FILE")
+  printf '%s\n' "$updated" >"$STATE_FILE"
+}
+
+drain_flatpaks() {
+  mkdir -p "$PENDING_DIR"
+  local lock_fd
+  exec {lock_fd}>"$PENDING_DIR/drain.lock"
+  flock -n "$lock_fd" || exit 0
+
+  # Loop so apps queued while this drainer waited for the network are picked
+  # up too; stop when a full pass makes no progress (e.g. Flathub is down).
+  local -a queue=() remaining=() app
+  local progress=0
+  while [[ -s $FLATPAK_QUEUE ]]; do
+    queue=()
+    remaining=()
+    progress=0
+    while IFS= read -r app; do
+      [[ -n $app ]] && queue+=("$app")
+    done <"$FLATPAK_QUEUE"
+
+    for app in "${queue[@]}"; do
+      if flatpak info "$app" >/dev/null 2>&1; then
+        progress=1
+        continue
+      fi
+      if wait_for_network 86400 && flatpak install --user -y --noninteractive flathub "$app" </dev/null; then
+        progress=1
+        [[ $app == com.google.Chrome ]] && set_chrome_default_if_chosen
+      else
+        remaining+=("$app")
+      fi
+    done
+
+    if (( ${#remaining[@]} > 0 )); then
+      printf '%s\n' "${remaining[@]}" >"$FLATPAK_QUEUE"
+    else
+      rm -f "$FLATPAK_QUEUE"
+    fi
+    sync_pending_state
+    (( progress )) || break
+  done
+}
+
+start_flatpak_drainer() {
+  [[ -s $FLATPAK_QUEUE ]] || return 0
+  local script
+  script="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/$(basename -- "${BASH_SOURCE[0]}")"
+  setsid "$script" --drain-flatpaks </dev/null >/dev/null 2>&1 &
+}
+
+valid_flatpak() {
+  local candidate="$1" app
+  for app in "${FLATPAK_APPS[@]}"; do
+    [[ $candidate == "$app" ]] && return 0
+  done
+  return 1
+}
+
+valid_choice() {
+  local candidate="$1" option
+  shift
+  for option in "$@"; do
+    [[ $candidate == "$option" ]] && return 0
+  done
+  return 1
+}
+
+current_theme() {
+  local theme
+  theme=$(fristad-theme-current 2>/dev/null || true)
+  if [[ -z $theme || $theme == "Unknown" ]]; then
+    theme=$(fristad-theme-default 2>/dev/null || echo "Tokyo Night")
+  fi
+  printf '%s\n' "$theme"
+}
+
+current_channel() {
+  fristad-channel-current 2>/dev/null || echo stable
+}
+
+prompt_or_cancel() {
+  local status=$?
+  (( status == 0 )) || exit 130
+}
+
+mode=run
+while (($#)); do
+  case "$1" in
+    --rerun) mode=rerun; shift ;;
+    --skip) mode=skip; shift ;;
+    --status) mode=status; shift ;;
+    --drain-flatpaks) mode=drain; shift ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $1" >&2
+      usage >&2
+      exit 1
+      ;;
+  esac
+done
+
+if [[ $mode == "drain" ]]; then
+  drain_flatpaks
+  exit 0
+fi
+
+if [[ $mode == "status" ]]; then
+  if [[ -f $STATE_FILE ]]; then
+    printf 'First-boot wizard: %s (%s)\n' "$(state_value status || echo unknown)" "$STATE_FILE"
+  elif fristad-done check "$DONE_MARKER"; then
+    printf 'First-boot wizard: skipped (%s)\n' "$STATE_FILE"
+  else
+    printf 'First-boot wizard: not run (%s)\n' "$STATE_FILE"
+  fi
+  exit 0
+fi
+
+if [[ $mode == "run" ]] && fristad-done check "$DONE_MARKER"; then
+  exit 0
+fi
+
+if [[ $mode == "run" || $mode == "rerun" ]] && [[ -f $PRESET_FILE ]]; then
+  PRESET=1
+fi
+
+default_theme=$(current_theme)
+default_channel=$(current_channel)
+default_editor=$(fristad-default-editor 2>/dev/null || echo nvim)
+
+skip_wizard() {
+  local installed_flatpaks=() app
+  for app in "${FLATPAK_APPS[@]}"; do
+    if flatpak info "$app" >/dev/null 2>&1; then
+      installed_flatpaks+=("$app")
+    fi
+  done
+  write_state "skipped" "$default_theme" true false "$default_channel" "" "keep" \
+    "$default_editor" "${installed_flatpaks[@]}"
+  fristad-done mark "$DONE_MARKER"
+  echo "Skipped; defaults kept. Re-run with 'ujust first-boot' any time."
+  exit 0
+}
+
+if [[ $mode == "skip" ]]; then
+  skip_wizard
+fi
+
+# $EDITOR is fristad-launch-editor --inline in the session; keeping that value
+# makes every terminal and script follow fristad-default-editor's choice.
+export EDITOR="${EDITOR:-fristad-launch-editor --inline}"
+
+echo "Welcome to Fristad. This sets up your defaults once; you can re-run it with 'ujust first-boot'."
+confirm_status=0
+if (( ! PRESET )); then
+  gum confirm --affirmative "Set up Fristad" --negative "Skip" \
+    "Choose your Fristad defaults?" || confirm_status=$?
+fi
+if (( confirm_status == 130 )); then
+  exit 130
+elif (( confirm_status != 0 )); then
+  skip_wizard
+fi
+
+mapfile -t themes < <(fristad-theme-list 2>/dev/null)
+if (( ${#themes[@]} > 0 )); then
+  if (( PRESET )); then
+    theme=$(state_value theme "$PRESET_FILE" || true)
+  else
+    theme=$(gum choose --height 12 --selected "$default_theme" --header "Choose a theme" "${themes[@]}") || prompt_or_cancel
+  fi
+  if ! valid_choice "$theme" "${themes[@]}"; then
+    theme="$default_theme"
+  fi
+  # /dev/null keeps the retint's sudo prompt from hijacking the wizard and
+  # lets the app retints run in the background after the visible switch.
+  fristad-theme-set "$theme" </dev/null || echo "Could not apply theme '$theme'; try 'fristad theme set' later." >&2
+else
+  theme="$default_theme"
+fi
+
+default_selected=""
+for option in "${FLATPAK_LABELS[@]}"; do
+  if [[ -z $default_selected ]]; then
+    default_selected="$option"
+  else
+    default_selected+=",$option"
+  fi
+done
+if (( PRESET )); then
+  # The TUI stores the chosen app IDs space-separated; the loop below keeps the
+  # first word of each line and drops anything not on the allowlist.
+  flatpak_selection=$(state_value flatpaks "$PRESET_FILE" | tr ' ' '\n')
+else
+  flatpak_selection=$(gum choose --limit=${#FLATPAK_LABELS[@]} --no-show-help --selected "$default_selected" \
+    --header "Pick Flatpak apps (space to toggle, enter to confirm)" "${FLATPAK_LABELS[@]}") || prompt_or_cancel
+fi
+chosen_flatpaks=()
+while IFS= read -r line; do
+  [[ -z $line ]] && continue
+  app=${line%% *}
+  if valid_flatpak "$app"; then
+    chosen_flatpaks+=("$app")
+  fi
+done <<<"$flatpak_selection"
+
+if (( ${#chosen_flatpaks[@]} > 0 )); then
+  fristad-flatpak-ensure-flathub </dev/null >/dev/null 2>&1 || true
+  for app in "${chosen_flatpaks[@]}"; do
+    if ! install_flatpak_app "$app"; then
+      queue_flatpaks "$app"
+      echo "Queued $app; it installs automatically once Flathub is reachable."
+    fi
+  done
+fi
+
+if (( PRESET )); then
+  [[ $(state_value dev_tools "$PRESET_FILE" || echo true) == "true" ]] && want_dev_tools=1 || want_dev_tools=0
+elif gum confirm --default --affirmative "Yes" --negative "No" \
+  "Enable Fristad development tools (mise, git, Docker)?"; then
+  want_dev_tools=1
+else
+  want_dev_tools=0
+fi
+if (( want_dev_tools )); then
+  dev_tools=true
+  fristad-mise-default-tools enable </dev/null || echo "Could not enable Fristad mise tools." >&2
+else
+  dev_tools=false
+  fristad-mise-default-tools disable </dev/null || echo "Could not disable Fristad mise tools." >&2
+fi
+
+if (( PRESET )); then
+  [[ $(state_value gaming "$PRESET_FILE" || echo false) == "true" ]] && want_gaming=1 || want_gaming=0
+elif gum confirm --affirmative "Yes" --negative "No" \
+  "Set up gaming (Steam, gamemode, MangoHud, 32-bit drivers)?"; then
+  want_gaming=1
+else
+  want_gaming=0
+fi
+if (( want_gaming )); then
+  gaming=true
+  # /dev/null skips the separate Xbox-controller prompt; setup remains a
+  # one-click opt-in and reports its own undo path.
+  if ! fristad-setup-gaming </dev/null; then
+    echo "Gaming setup did not finish; run 'ujust setup-gaming' when multilib, drivers and network are ready." >&2
+  fi
+else
+  gaming=false
+fi
+
+if (( PRESET )); then
+  channel=$(state_value channel "$PRESET_FILE" || true)
+else
+  channel=$(gum choose --selected "$default_channel" --header "Fristad Gems channel" "${CHANNEL_CHOICES[@]}") || prompt_or_cancel
+fi
+if ! valid_choice "$channel" "${CHANNEL_CHOICES[@]}"; then
+  channel="$default_channel"
+fi
+channel_pending=""
+if [[ $channel != "$default_channel" ]]; then
+  # Switching channels refreshes pacman and runs an update; never do that just
+  # to confirm the channel the machine is already on.
+  if fristad-channel-set "$channel" </dev/null; then
+    default_channel="$channel"
+  else
+    channel_pending="$channel"
+    echo "Could not switch to the $channel channel; run 'ujust channel-set $channel' when online." >&2
+  fi
+fi
+
+browser="keep"
+if (( PRESET )); then
+  [[ $(state_value browser "$PRESET_FILE" || echo keep) == "chrome" ]] && want_chrome=1 || want_chrome=0
+elif gum confirm --default --affirmative "Use Chrome" --negative "Keep current" \
+  "Use Google Chrome as your default browser?"; then
+  want_chrome=1
+else
+  want_chrome=0
+fi
+if (( want_chrome )); then
+  browser="chrome"
+  if flatpak info com.google.Chrome >/dev/null 2>&1; then
+    fristad-default-browser chrome </dev/null || echo "Could not set Chrome as default browser." >&2
+  else
+    echo "Chrome is not installed yet; it becomes the default browser once its install finishes."
+  fi
+fi
+
+if (( PRESET )); then
+  editor=$(state_value editor "$PRESET_FILE" || true)
+else
+  editor=$(gum choose --height 10 --selected "$default_editor" --header "Choose your default editor" "${EDITOR_CHOICES[@]}") || prompt_or_cancel
+fi
+if ! valid_choice "$editor" "${EDITOR_CHOICES[@]}"; then
+  editor="$default_editor"
+fi
+if fristad-cmd-missing "$editor"; then
+  echo "$editor is not installed; falling back to Neovim as the default editor."
+  editor="nvim"
+fi
+# fristad-default-editor stores the choice, points mimeapps text types at
+# fristad-launch-editor.desktop, and makes $EDITOR resolve to this editor.
+fristad-default-editor "$editor" </dev/null || echo "Could not set the default editor." >&2
+
+write_state "completed" "$theme" "$dev_tools" "$gaming" "$default_channel" "$channel_pending" \
+  "$browser" "$editor" "${chosen_flatpaks[@]}"
+fristad-done mark "$DONE_MARKER"
+if (( PRESET )); then
+  # Consumed: a later --rerun prompts interactively again.
+  mv -f "$PRESET_FILE" "$PRESET_FILE.applied"
+fi
+start_flatpak_drainer
+echo "Fristad setup complete. Choices saved in $STATE_FILE."

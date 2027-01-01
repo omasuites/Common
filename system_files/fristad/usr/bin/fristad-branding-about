@@ -1,0 +1,28 @@
+#!/bin/bash
+
+# fristad:summary=Edit, set, or reset About branding
+# fristad:group=branding
+# fristad:name=about
+# fristad:args=<image|text|reset>
+# fristad:examples=fristad branding about image | fristad branding about text | fristad branding about reset
+
+set -euo pipefail
+
+case "${1:-}" in
+image)
+  image=$(fristad-file-select --title "$(fristad-i18n branding.pickAboutImage)" --extensions "png svg")
+  if fristad-transcode-ascii "$image" ~/.config/fristad/branding/about.txt --width 54 --height 26; then
+    fristad-launch-about >/dev/null 2>&1
+  fi
+  ;;
+text)
+  fristad-launch-editor ~/.config/fristad/branding/about.txt >/dev/null 2>&1 && fristad-launch-about >/dev/null 2>&1
+  ;;
+reset)
+  cp "$FRISTAD_PATH/icon.txt" ~/.config/fristad/branding/about.txt && fristad-launch-about >/dev/null 2>&1
+  ;;
+*)
+  echo "Usage: fristad-branding-about <image|text|reset>" >&2
+  exit 1
+  ;;
+esac

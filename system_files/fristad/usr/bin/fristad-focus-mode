@@ -1,0 +1,134 @@
+#!/bin/bash
+
+# fristad:summary=Toggle focus mode (silence notifications and hide the bar), restoring prior state on exit
+# fristad:args=[toggle|on|off|status]
+# fristad:examples=fristad focus mode toggle | fristad focus mode status
+
+# Focus mode composes the same notification and bar internals as the bell/DND
+# and autohide features: notifications.setDnd over shell IPC and the bar-off
+# flag via fristad-toggle-bar. Prior state is saved so leaving focus mode
+# restores what the user had before, rather than forcing DND off and the bar on.
+
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/fristad/focus"
+STATE_FILE="$STATE_DIR/active.json"
+QUIET_FILE="$HOME/.local/state/fristad/notifications/quiet.json"
+
+usage() {
+  echo "Usage: fristad-focus-mode [toggle|on|off|status]" >&2
+}
+
+is_active() {
+  [[ -f $STATE_FILE ]]
+}
+
+dnd_on() {
+  local state
+  state=$(fristad-shell notifications isDnd 2>/dev/null || true)
+  if [[ $state == "on" ]]; then
+    return 0
+  elif [[ $state == "off" ]]; then
+    return 1
+  fi
+
+  # Shell not running: fall back to the notifications service's persisted state.
+  [[ -r $QUIET_FILE ]] && jq -e '.dnd == true' "$QUIET_FILE" >/dev/null 2>&1
+}
+
+set_dnd() {
+  local want="$1"
+  local result
+  result=$(fristad-shell notifications setDnd "$want" 2>/dev/null || true)
+  if [[ $result == "$want" ]]; then
+    fristad-shell -q fristad.indicators refresh
+    return 0
+  fi
+
+  # Shell IPC unavailable or the method is missing: toggle through the CLI.
+  if [[ $want == "on" ]] && ! dnd_on; then
+    fristad-toggle-notification-silencing >/dev/null 2>&1 || true
+  elif [[ $want == "off" ]] && dnd_on; then
+    fristad-toggle-notification-silencing >/dev/null 2>&1 || true
+  fi
+}
+
+print_status() {
+  local active=false prior_dnd=false prior_bar_hidden=false
+  if is_active; then
+    active=true
+    prior_dnd=$(jq -r '.dnd' "$STATE_FILE" 2>/dev/null)
+    prior_bar_hidden=$(jq -r '.bar_hidden' "$STATE_FILE" 2>/dev/null)
+    [[ $prior_dnd == "true" ]] || prior_dnd=false
+    [[ $prior_bar_hidden == "true" ]] || prior_bar_hidden=false
+  fi
+  jq -n --argjson active "$active" --argjson dnd "$prior_dnd" --argjson bar "$prior_bar_hidden" \
+    '{enabled:$active, previous:{dnd:$dnd, bar_hidden:$bar}}'
+}
+
+enter() {
+  is_active && { print_status; return 0; }
+
+  local dnd=false bar_hidden=false
+  dnd_on && dnd=true
+  fristad-toggle-enabled bar-off && bar_hidden=true
+
+  mkdir -p "$STATE_DIR"
+  jq -n --argjson dnd "$dnd" --argjson bar "$bar_hidden" \
+    '{dnd:$dnd, bar_hidden:$bar, started_at:now | todate}' >"$STATE_FILE"
+
+  set_dnd on
+  fristad-toggle-bar off
+  print_status
+}
+
+leave() {
+  is_active || { print_status; return 0; }
+
+  local dnd bar_hidden
+  dnd=$(jq -r '.dnd // "false"' "$STATE_FILE")
+  bar_hidden=$(jq -r '.bar_hidden // "false"' "$STATE_FILE")
+  rm -f "$STATE_FILE"
+
+  if [[ $dnd == "true" ]]; then
+    set_dnd on
+  else
+    set_dnd off
+  fi
+
+  if [[ $bar_hidden == "true" ]]; then
+    fristad-toggle-bar off
+  else
+    fristad-toggle-bar on
+  fi
+  print_status
+}
+
+case "${1:-toggle}" in
+  -h | --help)
+    echo "Usage: fristad-focus-mode [toggle|on|off|status]"
+    exit 0
+    ;;
+  toggle)
+    (( $# == 1 )) || { usage; exit 1; }
+    if is_active; then
+      leave
+    else
+      enter
+    fi
+    ;;
+  on | enter)
+    (( $# == 1 )) || { usage; exit 1; }
+    enter
+    ;;
+  off | exit)
+    (( $# == 1 )) || { usage; exit 1; }
+    leave
+    ;;
+  status | --status)
+    (( $# == 1 )) || { usage; exit 1; }
+    print_status
+    ;;
+  *)
+    usage
+    exit 1
+    ;;
+esac

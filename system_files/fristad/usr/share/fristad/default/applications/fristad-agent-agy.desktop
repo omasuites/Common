@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Name=Antigravity
+Comment=Start Antigravity in a terminal
+Exec=fristad-agent --agent agy --app-id=org.fristad.agy
+Icon=fristad-agent-agy
+X-Fristad-Titlebar-Icon=fristad-agent-agy-logo
+StartupWMClass=org.fristad.agy
+Terminal=false
+Type=Application
+Categories=Development;
+X-Fristad-Dock-Click=new

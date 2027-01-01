@@ -1,0 +1,49 @@
+#!/bin/bash
+
+# fristad:summary=Take a screenshot with Gradia
+# fristad:group=capture
+# fristad:args=[smart|region|windows|fullscreen] [copy|save]
+# fristad:examples=fristad screenshot | fristad capture screenshot region
+# fristad:aliases=fristad screenshot
+
+set -euo pipefail
+
+mode=smart
+destination=edit
+for arg in "$@"; do
+  case "$arg" in
+    copy | save) destination=$arg ;;
+    smart | region | windows | fullscreen | scroll | slurp) mode=$arg ;;
+  esac
+done
+
+# Gradia's Flatpak only has --filesystem=xdg-pictures, so captures must land
+# under Pictures for its editor to open them.
+[[ -f ~/.config/user-dirs.dirs ]] && source ~/.config/user-dirs.dirs
+screenshot_dir="${XDG_PICTURES_DIR:-$HOME/Pictures}/Screenshots"
+mkdir -p "$screenshot_dir"
+screenshot="$screenshot_dir/$(date '+%Y-%m-%d-%H-%M-%S').png"
+
+case "$mode" in
+fullscreen)
+  grim "$screenshot"
+  ;;
+*)
+  # Gradia has no scrolling capture; scroll falls back to a region pick.
+  [[ $mode == scroll ]] && mode=region
+  geometry=$(fristad-capture-region "$mode") || exit 0
+  grim -g "$geometry" "$screenshot"
+  ;;
+esac
+
+case "$destination" in
+copy)
+  wl-copy --type image/png <"$screenshot"
+  ;;
+save)
+  ;;
+*)
+  wl-copy --type image/png <"$screenshot"
+  exec flatpak run be.alexandervanhee.gradia --screenshot-file="$screenshot"
+  ;;
+esac

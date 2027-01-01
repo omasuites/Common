@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Name=GitHub Copilot
+Comment=Start GitHub Copilot in a terminal
+Exec=fristad-agent --agent copilot --app-id=org.fristad.copilot
+Icon=fristad-agent-copilot
+X-Fristad-Titlebar-Icon=fristad-agent-copilot-logo
+StartupWMClass=org.fristad.copilot
+Terminal=false
+Type=Application
+Categories=Development;
+X-Fristad-Dock-Click=new

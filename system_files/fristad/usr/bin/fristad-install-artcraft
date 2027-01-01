@@ -1,0 +1,48 @@
+#!/bin/bash
+
+# fristad:summary=Install the ArtCraft Launcher (or the full suite) from FlatPark
+# fristad:args=[--all]
+# fristad:examples=fristad install artcraft | fristad install artcraft --all
+
+# ArtCraft is an open-source, alpha-stage creative and office suite. FlatPark
+# packages the official Linux builds as extra-data: the launcher and each app
+# are checksum- and size-pinned, and Flatpak fetches the vendor binary at
+# install time. We do not enable the launcher's optional
+# --talk-name=org.freedesktop.Flatpak / --filesystem=home override by default,
+# since that lets the launcher execute commands on the host and read all files.
+set -euo pipefail
+
+fristad-flatpak-ensure-flatpark
+
+apps=(
+  ai.storyteller.artcraft-launcher
+)
+
+if [[ ${1:-} == "--all" ]]; then
+  apps+=(
+    ai.storyteller.photocraft
+    ai.storyteller.vectorcraft
+    ai.storyteller.lightcraft
+    ai.storyteller.designcraft
+    ai.storyteller.figcraft
+    ai.storyteller.texturecraft
+    ai.storyteller.materialcraft
+    ai.storyteller.stencilcraft
+    ai.storyteller.anicraft
+    ai.storyteller.filmcraft
+    ai.storyteller.effectcraft
+    ai.storyteller.soundcraft
+    ai.storyteller.cadcraft
+    ai.storyteller.wordcraft
+    ai.storyteller.gridcraft
+    ai.storyteller.deckcraft
+    ai.storyteller.pdfcraft
+    ai.storyteller.craft-anything
+  )
+fi
+
+for app in "${apps[@]}"; do
+  if ! flatpak info "$app" >/dev/null 2>&1; then
+    flatpak install --user -y --noninteractive flatpark "$app"
+  fi
+done

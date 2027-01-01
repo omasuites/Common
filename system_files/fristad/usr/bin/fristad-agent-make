@@ -1,0 +1,30 @@
+#!/bin/bash
+
+# fristad:summary=Have an agent make a new theme, plugin, app, or game
+# fristad:args=[--agent <id> | --provider <id> | --local-model <model>] <theme|plugin|app|game>
+# fristad:examples=fristad agent make theme | fristad agent make --agent claude app | fristad agent make --local-model qwen3.8-27b-gufo game
+
+# A few ways into making Fristad your own, shared by the agents panel's starter
+# tiles and the make icons on each of its lines. The task goes to the default agent, or to the agent, provider, or
+# local model named first.
+
+target=()
+case "${1:-}" in
+--agent | --provider | --local-model)
+  target=("$1" "${2:?$1 needs a value}")
+  shift 2
+  ;;
+esac
+
+case "${1:-}" in
+theme) prompt="Make me a new Fristad theme. Ask me what look or inspiration I have in mind, then build it following the fristad-make-theme skill and switch to it." ;;
+plugin) prompt="Make me a new Fristad shell plugin. Ask me what I'd like it to do, then build it following the fristad-make-plugin skill and enable it." ;;
+app) prompt="Make me a new app for my Fristad desktop. Ask me what it should do, then build it following the fristad-make-app skill and install it so it shows up in the app launcher." ;;
+game) prompt="Make me a small browser game for my Fristad desktop. Ask me what kind of game I'd like, then build it as a single self-contained HTML file under ~/Games that I can open in my browser." ;;
+*)
+  echo "Usage: fristad-agent-make [--agent <id> | --provider <id> | --local-model <model>] <theme|plugin|app|game>" >&2
+  exit 1
+  ;;
+esac
+
+exec fristad-agent "${target[@]}" --pick --prompt "$prompt"

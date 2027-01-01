@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Name=Freebuff
+Comment=Start Freebuff in a terminal
+Exec=fristad-agent --agent freebuff --app-id=org.fristad.freebuff
+Icon=fristad-agent-freebuff
+X-Fristad-Titlebar-Icon=fristad-agent-freebuff-logo
+StartupWMClass=org.fristad.freebuff
+Terminal=false
+Type=Application
+Categories=Development;
+X-Fristad-Dock-Click=new
