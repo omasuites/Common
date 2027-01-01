@@ -1,0 +1,4 @@
+{
+  "_comment": "Known issues shown by `fristad known issues` and before `ujust update`. Each entry lists selectors under `applies`; an entry matches when all of them do. See docs/known-issues.md.",
+  "entries": []
+}

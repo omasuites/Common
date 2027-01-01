@@ -1,0 +1,86 @@
+# Single source of truth for FRISTAD_PATH + PATH adjustments. Sourced by:
+#   /etc/profile.d/fristad.sh                 (system login shells)
+#   /etc/skel/.bashrc                         (interactive shells)
+#   /usr/share/uwsm/env.d/10-fristad          (Hyprland session via uwsm)
+#   /usr/share/fristad/default/bash/envs      (bash rc chain; SSH/non-login)
+
+# /etc/fristad.conf is written by fristad-dev-link and reset by
+# fristad-dev-unlink. When absent, force the packaged default instead of
+# preserving a stale inherited value.
+if [ -f /etc/fristad.conf ]; then
+  . /etc/fristad.conf
+  : "${FRISTAD_PATH:=/usr/share/fristad}"
+else
+  FRISTAD_PATH=/usr/share/fristad
+fi
+export FRISTAD_PATH
+
+# Only prepend in dev-link mode. On a production install, the binaries are
+# already on PATH as /usr/bin/fristad-* via the fristad package — prepending
+# /usr/share/fristad/bin would just be noise.
+if [ "$FRISTAD_PATH" != /usr/share/fristad ]; then
+  case ":$PATH:" in
+    *":${FRISTAD_PATH%/}/bin:"*) ;;
+    *) PATH="${FRISTAD_PATH%/}/bin${PATH:+:$PATH}" ;;
+  esac
+fi
+
+# The subscription account dispatchers for claude, codex and grok must precede
+# real tool directories inherited from a parent shell, so scripts follow account
+# switches without Bash functions. mise's command wrappers did this once; that
+# directory is dropped wherever an older session left it. mise's shims go just
+# ahead of the system directories, as in the uwsm session, so a version pinned
+# with mise wins in login shells too while anything a parent put first stays first.
+# ~/.local/bin follows the shims, so what a user installs for themselves wins over
+# the machine's copy in /usr/local/bin or /usr/bin. Keep this order in sync with the
+# PAM PATH line from install/config/ssh-command-path.sh, which covers SSH commands
+# that run no shell setup at all.
+fristad_wrapper_dir="$HOME/.local/state/fristad/agent-accounts/bin"
+fristad_old_wrapper_dir="${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}/command-wrappers/bin"
+fristad_shims_dir="$HOME/.local/share/mise/shims"
+fristad_local_dir="$HOME/.local/bin"
+fristad_wrapper_path=$fristad_wrapper_dir
+fristad_shims_placed=0
+if [ -n "${PATH:-}" ]; then
+  fristad_remaining_path=$PATH
+  while :; do
+    fristad_path_entry=${fristad_remaining_path%%:*}
+    case "$fristad_path_entry" in
+      "$fristad_wrapper_dir" | "$fristad_old_wrapper_dir" | "$fristad_shims_dir" | "$fristad_local_dir") ;;
+      /usr/local/sbin | /usr/local/bin | /usr/sbin | /usr/bin | /sbin | /bin)
+        if [ "$fristad_shims_placed" = 0 ]; then
+          fristad_wrapper_path="$fristad_wrapper_path:$fristad_shims_dir:$fristad_local_dir"
+          fristad_shims_placed=1
+        fi
+        fristad_wrapper_path="$fristad_wrapper_path:$fristad_path_entry"
+        ;;
+      *) fristad_wrapper_path="$fristad_wrapper_path:$fristad_path_entry" ;;
+    esac
+    case "$fristad_remaining_path" in
+      *:*) fristad_remaining_path=${fristad_remaining_path#*:} ;;
+      *) break ;;
+    esac
+  done
+fi
+if [ "$fristad_shims_placed" = 0 ]; then
+  fristad_wrapper_path="$fristad_wrapper_path:$fristad_shims_dir:$fristad_local_dir"
+fi
+PATH=$fristad_wrapper_path
+unset fristad_wrapper_dir fristad_old_wrapper_dir fristad_shims_dir fristad_local_dir fristad_wrapper_path fristad_shims_placed fristad_remaining_path fristad_path_entry
+
+# Arch's ROCm packages keep their commands in /opt/rocm/bin, which rocm-core's
+# /etc/profile.d/rocm.sh adds only for login shells.
+if [ -d /opt/rocm/bin ]; then
+  export ROCM_PATH="${ROCM_PATH:-/opt/rocm}"
+  case ":$PATH:" in
+    *":/opt/rocm/bin:"*) ;;
+    *) PATH="${PATH:+$PATH:}/opt/rocm/bin" ;;
+  esac
+fi
+
+# Homebrew, for the user who installed it: appended after everything above, so
+# pacman's tools always win (default/bash/brew-env, docs/user-layer.md).
+[ -r "$FRISTAD_PATH/default/bash/brew-env" ] && . "$FRISTAD_PATH/default/bash/brew-env"
+
+export PATH
+_FRISTAD_ENV_BOOTSTRAPPED=1

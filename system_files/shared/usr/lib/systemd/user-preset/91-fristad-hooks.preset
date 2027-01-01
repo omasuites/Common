@@ -1,0 +1,2 @@
+enable fristad-user-hooks.service
+enable fristad-session-hooks.service

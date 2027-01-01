@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# Versioned, idempotent setup hook runner. See docs/defaults.md.
+#
+#   hook-runner run <scope>            apply pending hooks (never fails the caller)
+#   hook-runner list <scope>           show each hook and its state
+#   hook-runner reapply <scope> <id>   re-run one hook, backing up files it replaces
+#
+# scope: system (root, boot), user (login), session (graphical session start).
+#
+# Environment (overrides exist for tests):
+#   FRISTAD_HOOKS_ROOT    default /usr/share/fristad/hooks
+#   FRISTAD_HOOK_STATE    default: system $STATE_DIRECTORY or /var/lib/fristad/hooks,
+#                         user/session ${XDG_STATE_HOME:-~/.local/state}/fristad/hooks
+#   FRISTAD_DEFAULTS_DIR  default /usr/share/fristad/defaults
+#   FRISTAD_HOOK_TIMEOUT  seconds per hook, default 120
+#   FRISTAD_HOOK_MAX_TRIES failed attempts before a hook is skipped, default 3
+set -uo pipefail
+
+LIBDIR=${FRISTAD_HOOK_LIBDIR:-/usr/libexec/fristad}
+HOOKS_ROOT=${FRISTAD_HOOKS_ROOT:-/usr/share/fristad/hooks}
+DEFAULTS=${FRISTAD_DEFAULTS_DIR:-/usr/share/fristad/defaults}
+TIMEOUT=${FRISTAD_HOOK_TIMEOUT:-120}
+MAX_TRIES=${FRISTAD_HOOK_MAX_TRIES:-3}
+
+log() { # also goes to the journal via stderr
+  local line; line="fristad-hooks[$scope]: $*"
+  echo "$line" >&2
+  [ -n "${STATE:-}" ] && [ -d "$STATE" ] && printf '%s %s\n' "$(date -Is)" "$line" >>"$STATE/hooks.log" 2>/dev/null
+  return 0
+}
+
+usage() { sed -n '2,8p' "$0" >&2; exit 2; }
+
+cmd=${1:-}; scope=${2:-}
+case "$cmd" in run|list|reapply) ;; *) usage ;; esac
+case "$scope" in system|user|session) ;; *) usage ;; esac
+
+if [ -n "${FRISTAD_HOOK_STATE:-}" ]; then STATE=$FRISTAD_HOOK_STATE
+elif [ "$scope" = system ]; then STATE=${STATE_DIRECTORY:-/var/lib/fristad/hooks}
+else STATE=${XDG_STATE_HOME:-$HOME/.local/state}/fristad/hooks; fi
+STATE=$STATE/$scope
+DIR=$HOOKS_ROOT/$scope
+mkdir -p "$STATE/applied" "$STATE/backups" 2>/dev/null || { echo "fristad-hooks: cannot create $STATE" >&2; [ "$cmd" = run ] && exit 0 || exit 1; }
+
+valid_id() { [[ $1 =~ ^[0-9]{4}-[a-z0-9][a-z0-9-]*\.sh$ ]]; }
+marker() { echo "$STATE/applied/$1"; }
+field() { sed -n "s/^$2=//p" "$(marker "$1")" 2>/dev/null | head -n1; }
+
+sha() { sha256sum "$1" | cut -d' ' -f1; }
+
+run_hook() { # id force
+  local id=$1 force=$2 file=$DIR/$1 tries backup rc
+  tries=$(field "$id" attempts); tries=${tries:-0}
+  backup=$STATE/backups/${id%.sh}-$(date +%Y%m%dT%H%M%S)
+  log "running $id"
+  FRISTAD_HOOK_ID=$id FRISTAD_HOOK_SCOPE=$scope FRISTAD_DEFAULTS_DIR=$DEFAULTS \
+    FRISTAD_HOOK_BACKUP_DIR=$backup FRISTAD_FORCE=$force FRISTAD_HOOK_LIB=$LIBDIR/hook-lib.sh \
+    timeout "$TIMEOUT" "$file" </dev/null >>"$STATE/hooks.log" 2>&1
+  rc=$?
+  tries=$((tries + 1))
+  if [ $rc -eq 0 ]; then
+    printf 'status=ok\nsha256=%s\ntime=%s\nattempts=%s\n' "$(sha "$file")" "$(date -Is)" "$tries" >"$(marker "$id").tmp" &&
+      mv -f "$(marker "$id").tmp" "$(marker "$id")"
+    log "ok $id"
+  else
+    printf 'status=failed\nexit=%s\ntime=%s\nattempts=%s\n' "$rc" "$(date -Is)" "$tries" >"$(marker "$id")"
+    log "FAILED $id (exit $rc, attempt $tries/$MAX_TRIES). Login is not blocked. Details: $STATE/hooks.log"
+  fi
+  return $rc
+}
+
+list_ids() {
+  [ -d "$DIR" ] || return 0
+  local f id
+  for f in "$DIR"/*; do
+    [ -e "$f" ] || continue
+    id=${f##*/}
+    case "$id" in .gitkeep|README*) continue ;; esac
+    if ! valid_id "$id"; then log "ignoring $id: name must match NNNN-name.sh"; continue; fi
+    if [ ! -x "$f" ]; then log "ignoring $id: not executable"; continue; fi
+    echo "$id"
+  done | LC_ALL=C sort
+}
+
+exec 9>"$STATE/lock"
+if ! flock -n 9; then log "another run is in progress, skipping"; [ "$cmd" = run ] && exit 0 || exit 1; fi
+
+case "$cmd" in
+  run)
+    while read -r id; do
+      status=$(field "$id" status)
+      case "$status" in
+        ok) continue ;;
+        failed)
+          if [ "$(field "$id" attempts)" -ge "$MAX_TRIES" ] 2>/dev/null; then
+            log "skipping $id: failed $MAX_TRIES times. Re-run with: hook-runner reapply $scope $id"; continue
+          fi ;;
+      esac
+      run_hook "$id" 0 || true
+    done < <(list_ids)
+    exit 0 ;;
+  list)
+    while read -r id; do printf '%s\t%s\n' "$id" "$(field "$id" status || true)" | sed 's/\t$/\tpending/'; done < <(list_ids)
+    exit 0 ;;
+  reapply)
+    id=${3:-}; valid_id "$id" && [ -x "$DIR/$id" ] || { echo "fristad-hooks: unknown hook '$id' in scope $scope" >&2; exit 1; }
+    rm -f "$(marker "$id")"
+    run_hook "$id" 1 ;;
+esac

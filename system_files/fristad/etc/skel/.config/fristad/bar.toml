@@ -1,0 +1,46 @@
+# Fristad bar configuration.
+#
+# Copy this file to ~/.config/fristad/bar.toml and edit it there. If the file is
+# missing, empty, or invalid, the shell falls back to the defaults below without
+# failing to start. Colors, sizes, and fonts come from the active theme
+# (shell.toml); this file only chooses style, visibility, clock format, and
+# which built-in widgets are shown.
+
+[appearance]
+# Upstream bar styles: "opaque", "glassy", "none" (transparent).
+# "floating-islands" (alias "islands") renders the same three widget groups as
+# separated rounded pills with gaps, no full-width background, and no reserved
+# exclusion zone, so windows can reach the screen edge behind them.
+style = "none"
+# "always" keeps the bar visible; "autohide" hides it until the pointer reaches
+# the top edge, and reveals it while a bar panel is open. Fullscreen windows
+# always hide the bar in both modes.
+visibility = "always"
+# The bar is drawn on the primary monitor only; monitor hotplug and primary
+# changes are followed automatically.
+primary-monitor-only = true
+
+[clock]
+# Qt date/time format strings (same as the clock widget's shell.json settings).
+format = "dddd HH:mm"
+format-alt = "d MMMM 'W'ww yyyy"
+
+[widgets]
+# Per-widget on/off switches. Defaults reproduce the Fristad bar exactly:
+# left: logo/menu, workspaces, active window title
+# center: clock (click opens the calendar)
+# right: media (only while playing), CPU/RAM/temp (click opens btop), tray,
+#        network, bluetooth, audio, battery, notifications bell, power
+menu = true
+workspaces = true
+active-window = true
+clock = true
+media = true
+system-monitor = true
+tray = true
+network = true
+bluetooth = true
+audio = true
+battery = true
+notifications = true
+power = true

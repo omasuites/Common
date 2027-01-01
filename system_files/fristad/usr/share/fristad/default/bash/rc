@@ -1,0 +1,7 @@
+: "${FRISTAD_PATH:=/usr/share/fristad}"
+source "$FRISTAD_PATH/default/bash/envs"
+source "$FRISTAD_PATH/default/bash/shell"
+source "$FRISTAD_PATH/default/bash/aliases"
+source "$FRISTAD_PATH/default/bash/functions"
+source "$FRISTAD_PATH/default/bash/init"
+[[ $- == *i* ]] && bind -f "$FRISTAD_PATH/default/bash/inputrc"
