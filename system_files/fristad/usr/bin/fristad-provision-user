@@ -124,16 +124,5 @@ fristad-refresh-applications
 XDG_CURRENT_DESKTOP= xdg-mime default com.google.Chrome.desktop \
   text/html x-scheme-handler/http x-scheme-handler/https x-scheme-handler/about x-scheme-handler/unknown
 
-if (( first_install )); then
-  mkdir -p "$state_dir/migrations"
-  # One touch for all of them: a basename and a touch per migration were over
-  # 500 processes.
-  migrations=("$FRISTAD_PATH"/migrations/*.sh)
-  if [[ -f ${migrations[0]} ]]; then
-    migrations=("${migrations[@]##*/}")
-    touch "${migrations[@]/#/$state_dir/migrations/}"
-  fi
-fi
-
 fristad-done mark finalize-user
 echo "User finalization complete."

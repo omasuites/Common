@@ -65,9 +65,10 @@ ujust hooks-reapply user 0001-name.sh        # re-run with backup
 Fristad's old `migrations/*.sh` were one-time repairs for a mutable Arch install, tracked by markers
 in `$HOME`. Under bootc an image update replaces `/usr` wholesale, so what remains is exactly what a
 hook is: a versioned, idempotent change to `/etc` or `$HOME`. **Migrations are folded into hooks.**
-There is no separate runner, and the nine existing migration scripts are not imported. Any that still
-matter get rewritten as hooks, reviewed one at a time. `fristad-migrate` and `fristad-migrate-notify`
-(copied with `bin/`) still expect `migrations/` and need an owner call: drop them or point them at hooks.
+There is no separate runner. The nine existing migration scripts are not imported, and the
+commands that ran them are removed (`fristad-migrate`, `fristad-migrate-notify`, the
+`fristad-update-user-notify` wrapper, the `ujust migrate` recipe, and the migration step in
+`fristad-update` and `fristad-provision-user`). A change that still matters gets rewritten as a hook.
 
 ## What image build must do
 
