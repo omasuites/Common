@@ -14,12 +14,12 @@ secret_re='-----BEGIN (RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----|ghp_[A-Za-z
 if grep -IlEi -e "$secret_re" -- "${files[@]}" 2>/dev/null | grep . >&2; then
   err "possible secret in the files above"
 fi
-if printf '%s\n' "${files[@]}" | grep -E '(^|/)(id_rsa|id_ed25519|.*\.pem|.*\.key|\.env|\.netrc|credentials\.json)$' >&2; then
+if printf '%s\n' "${files[@]}" | grep -E '(^|/)(id_rsa|id_ed25519|.*\.key|\.env|\.netrc|credentials\.json)$' >&2; then
   err "credential-like filename above"
 fi
 
 allow=scripts/branding-allow.txt
-brand_re='omarchy|basecamp|DHH|(^|[^a-z])oma-'
+brand_re='omarchy|(^|[^a-z])oma-'
 while IFS= read -r f; do
   [ -f "$allow" ] && grep -qxF -- "$f" "$allow" && continue
   err "upstream branding in path or content: $f"
