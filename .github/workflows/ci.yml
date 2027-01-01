@@ -8,21 +8,26 @@ on:
 permissions:
   contents: read
 
+env:
+  # renovate: datasource=github-releases depName=mvdan/sh
+  SHFMT_VERSION: v3.15.0
+
 jobs:
   validate:
     name: validate (blocking)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: scripts/validate-tree.sh
       - run: scripts/check-modes.sh
       - run: scripts/check-policy.sh
+      - run: scripts/check-pins.sh
 
   contract:
     name: build layer + contract test (blocking)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Contract test (podman)
         run: scripts/contract-test.sh
       # publish.yml builds and verifies with docker, so the docker path is tested here too.
@@ -46,10 +51,10 @@ jobs:
       contents: read
       issues: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck desktop-file-utils
       - run: |
-          go install mvdan.cc/sh/v3/cmd/shfmt@latest
+          go install "mvdan.cc/sh/v3/cmd/shfmt@${SHFMT_VERSION}"
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - id: lint
         run: |

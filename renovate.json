@@ -1,0 +1,69 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Common layer freshness: GitHub Actions pinned by SHA, container bases in Containerfiles, and tool versions declared in workflows with a '# renovate:' comment. Anything this repo installs or runs in CI must be pinned and covered here.",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "enabledManagers": [
+    "github-actions",
+    "dockerfile",
+    "custom.regex"
+  ],
+  "dockerfile": {
+    "managerFilePatterns": [
+      "/(^|\\/)Containerfile$/",
+      "/(^|\\/)Containerfile\\.[^/]+$/",
+      "/(^|\\/)Dockerfile$/"
+    ]
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Tool versions in workflows: '# renovate: datasource=<ds> depName=<dep>' on the line above 'NAME_VERSION: <value>'.",
+      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
+      "matchStrings": [
+        "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)\\s*\\n\\s*[A-Z0-9_]+_VERSION:\\s*[\"']?(?<currentValue>[^\\s\"']+)[\"']?"
+      ]
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Action SHA bumps automerge when CI is green. internalChecksFilter=strict waits for all status checks; branch protection on main is the other half of this gate. The publish and promote workflows are the exception below.",
+      "matchManagers": ["github-actions"],
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": true,
+      "internalChecksFilter": "strict"
+    },
+    {
+      "description": "Actions that sign, log in to the registry or push images run with id-token/packages write. A bump changes what can publish, so a human reviews it.",
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": [
+        "sigstore/cosign-installer",
+        "docker/login-action",
+        "docker/build-push-action",
+        "docker/setup-buildx-action"
+      ],
+      "automerge": false,
+      "labels": ["dependencies", "supply-chain"]
+    },
+    {
+      "description": "Container base bumps change the shipped layer. Human review, no automerge.",
+      "matchManagers": ["dockerfile"],
+      "automerge": false,
+      "labels": ["dependencies", "container-base"]
+    },
+    {
+      "description": "Lint tools run warn-only in CI; bumps automerge on green.",
+      "matchManagers": ["custom.regex"],
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": true,
+      "internalChecksFilter": "strict",
+      "labels": ["dependencies", "ci-tools"]
+    }
+  ],
+  "prConcurrentLimit": 5,
+  "prHourlyLimit": 2
+}
