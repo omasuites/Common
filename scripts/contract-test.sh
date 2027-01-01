@@ -15,7 +15,7 @@ err() { echo "ERROR: $*" >&2; fail=1; }
 # two must stay identical or CI would test a different layer than it publishes.
 cmp -s .containerignore Containerfile.dockerignore || err ".containerignore and Containerfile.dockerignore differ"
 # SKIP_BUILD=1: test an image that already exists (publish builds and loads it first).
-[ "${SKIP_BUILD:-0}" = 1 ] || $CE build -q -t "$LAYER" . >/dev/null
+[ "${SKIP_BUILD:-0}" = 1 ] || $CE build -q -f Containerfile -t "$LAYER" . >/dev/null
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 
 export_list() { # name image -> "<kind> path" lines; kind: f- file, fx executable, l symlink
