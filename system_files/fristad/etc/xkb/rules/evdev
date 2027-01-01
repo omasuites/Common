@@ -1,0 +1,6 @@
+// Fristad's own XKB option. libxkbcommon reads /etc/xkb before the system
+// rules, which supply everything else.
+! include %S/evdev
+
+! option = symbols
+  fristad:shift_caps_compose = +fristad(shift_caps_compose)

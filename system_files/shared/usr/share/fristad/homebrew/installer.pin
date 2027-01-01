@@ -1,0 +1,6 @@
+# Pinned Homebrew installer, fetched by fristad-setup-brew.
+# commit: Homebrew/install commit the script is fetched from (never HEAD).
+# sha256: checksum of install.sh at that commit; a mismatch aborts the install.
+# The installer then clones Homebrew/brew itself, which no pin can cover; see docs/user-layer.md.
+commit=1df8e3f87f3a84ebc3ec2ebde1e17fcd44909b68
+sha256=1a3e980f037257256f665a6dd3a67091d6f760e62459ea73c1bbd2e454c6530b

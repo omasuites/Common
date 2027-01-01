@@ -1,0 +1,5 @@
+# Default toolchain installed by ujust setup-dev, one fristad-install-dev-env name per line.
+# Each one is written to the user's own mise config with `mise use --global`.
+node
+python
+go
