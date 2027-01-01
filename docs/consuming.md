@@ -22,7 +22,32 @@ COPY --from=ghcr.io/omasuites/common@sha256:<digest> /system_files/fristad/ /
 
 Paths inside each subtree are final image paths. Nothing is translated.
 
-## Not yet defined
+## Channels and pinning
 
-Publishing, digest pinning, channel matching and cosign verification are
-added with the publish workflow (issue #7).
+- `ghcr.io/omasuites/common:testing` is built by CI from green `main`.
+- `ghcr.io/omasuites/common:stable` is never built. The promote workflow retags a
+  `:testing` digest that was already published and signed. Same digest, no rebuild.
+- A `testing` image consumes Common `:testing`; a `stable` image consumes Common `:stable`.
+- Tags move. Consumers pin the **digest** and record which channel it came from.
+
+## Verify before COPY
+
+```sh
+cosign verify ghcr.io/omasuites/common@sha256:<digest> \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity https://github.com/omasuites/Common/.github/workflows/publish.yml@refs/heads/main
+```
+
+Do not `COPY` from a digest that fails verification. The layer also carries an SBOM
+and max-mode provenance attestation from the build.
+
+## Breaking changes
+
+A consumer-visible break is any of: a documented path under `/system_files/` moves or
+disappears, a file's mode changes (for example `usr/bin` no longer executable), or
+`shared/` starts requiring `fristad/`. `scripts/contract-test.sh` pins the layout in CI.
+
+## Open
+
+- Promotion criteria (green + soak + manual override vs manual only). Today promotion is manual.
+- Retention: how many old digests to keep for downstream rollback.

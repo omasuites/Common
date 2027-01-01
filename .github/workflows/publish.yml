@@ -1,0 +1,54 @@
+name: Publish testing
+
+# Publishes ghcr.io/omasuites/common:testing from main only, and only after the
+# blocking checks pass in this same run. :stable is never built; see promote.yml.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/validate-tree.sh
+      - run: scripts/check-modes.sh
+      - run: scripts/check-policy.sh
+      - run: scripts/contract-test.sh
+
+  publish:
+    needs: checks
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+      id-token: write   # keyless cosign
+      attestations: write
+    env:
+      IMAGE: ghcr.io/omasuites/common
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ env.IMAGE }}:testing
+          sbom: true
+          provenance: mode=max
+      - uses: sigstore/cosign-installer@v3
+      - name: Sign by digest (keyless, workflow identity)
+        run: cosign sign --yes "${IMAGE}@${{ steps.build.outputs.digest }}"
+      - name: Record digest
+        run: |
+          echo "### Published" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`${IMAGE}@${{ steps.build.outputs.digest }}\` (testing)" >> "$GITHUB_STEP_SUMMARY"

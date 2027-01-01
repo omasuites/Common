@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: validate (blocking)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/validate-tree.sh
+      - run: scripts/check-modes.sh
+      - run: scripts/check-policy.sh
+
+  contract:
+    name: build layer + contract test (blocking)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/contract-test.sh
+      - name: Size report
+        run: |
+          {
+            echo '### Layer size (KiB per subtree)'
+            echo '```'
+            scripts/report-size.sh
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Warn-level lint. Findings open or update one issue; the job itself is green
+  # by design because these checks are declared warn-only. Blocking checks live above.
+  lint:
+    name: lint (warn + issue)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck desktop-file-utils
+      - run: |
+          go install mvdan.cc/sh/v3/cmd/shfmt@latest
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - id: lint
+        run: |
+          set +e
+          scripts/lint-warn.sh | tee lint.txt
+          echo "rc=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
+      - name: Open or update warning issue
+        if: steps.lint.outputs.rc != '0' && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          { echo "Lint findings on \`${GITHUB_SHA::7}\` (${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}):"; echo '```'; cat lint.txt; echo '```'; } > body.md
+          scripts/warn-issue.sh "CI lint warnings" body.md
+      - name: Show findings on PRs
+        if: steps.lint.outputs.rc != '0' && github.event_name != 'push'
+        run: echo "::warning::lint findings, see job log"
