@@ -1,0 +1,223 @@
+#!/bin/bash
+
+# fristad:summary=Restore Fristad config, theme and packages from a backup archive
+# fristad:args=<archive> [--dry-run] [--no-packages] [--force]
+# fristad:examples=fristad restore ~/backups/fristad-backup-v1-20261229-120000.tar.gz
+# fristad:requires-sudo=true
+
+set -euo pipefail
+
+SUPPORTED_VERSION=1
+
+usage() {
+  cat <<'EOF'
+Usage: fristad-restore <archive> [--dry-run] [--no-packages] [--force]
+
+Restore packages (pacman/Gems/paru/Flatpak), user config and theme from an
+archive made by fristad-backup. Running it again on the same machine is safe:
+installed packages and an already-active theme are left alone.
+
+Options:
+  --dry-run       Print what would be installed or changed; change nothing
+  --no-packages   Restore config and theme only
+  --force         Overwrite config files even when their contents are unchanged
+EOF
+}
+
+archive=""
+dry_run=0
+no_packages=0
+force=0
+
+while (( $# > 0 )); do
+  case "$1" in
+    --dry-run) dry_run=1; shift ;;
+    --no-packages) no_packages=1; shift ;;
+    --force) force=1; shift ;;
+    -h | --help) usage; exit 0 ;;
+    -*)
+      echo "fristad-restore: unknown option: $1" >&2
+      usage >&2
+      exit 2
+      ;;
+    *)
+      [[ -z $archive ]] || { echo "fristad-restore: unexpected argument: $1" >&2; exit 2; }
+      archive=$1
+      shift
+      ;;
+  esac
+done
+
+[[ -n $archive ]] || { usage >&2; exit 1; }
+[[ -f $archive && -r $archive ]] || { echo "fristad-restore: cannot read $archive" >&2; exit 1; }
+
+stage=$(mktemp -d)
+trap 'rm -rf -- "$stage"' EXIT
+
+# Never extract an archive whose entry names could escape the staging directory.
+while IFS= read -r entry; do
+  case "$entry" in
+    /* | .. | ../* | */../* | */..)
+      echo "fristad-restore: unsafe path in archive: $entry" >&2
+      exit 1
+      ;;
+  esac
+done < <(tar -tzf "$archive")
+
+tar -xzf "$archive" -C "$stage"
+
+manifest="$stage/manifest.json"
+[[ -f $manifest ]] || { echo "fristad-restore: archive has no manifest.json" >&2; exit 1; }
+
+format_version=$(jq -r '.format_version // empty' "$manifest")
+[[ $format_version == "$SUPPORTED_VERSION" ]] || {
+  echo "fristad-restore: unsupported backup format version '${format_version:-none}' (supported: $SUPPORTED_VERSION)" >&2
+  exit 1
+}
+
+theme=$(jq -r '.theme // empty' "$manifest")
+fristad_version=$(jq -r '.fristad_version // empty' "$manifest")
+
+mapfile -t pacman_pkgs < <(jq -r '.packages.pacman[]?' "$manifest")
+mapfile -t gems_pkgs < <(jq -r '.packages.gems[]?' "$manifest")
+mapfile -t paru_pkgs < <(jq -r '.packages.paru[]?' "$manifest")
+mapfile -t flatpak_ids < <(jq -r '((.packages.flatpak // []) + (.flatpak_ids // [])) | unique | .[]?' "$manifest")
+
+pacman_present=0
+paru_present=0
+flatpak_present=0
+command -v pacman >/dev/null 2>&1 && pacman_present=1
+command -v paru >/dev/null 2>&1 && paru_present=1
+command -v flatpak >/dev/null 2>&1 && flatpak_present=1
+
+is_installed() {
+  (( pacman_present )) || return 1
+  pacman -Q -- "$1" >/dev/null 2>&1
+}
+
+is_flatpak_installed() {
+  (( flatpak_present )) || return 1
+  flatpak list --app --columns=application 2>/dev/null | grep -Fxq -- "$1"
+}
+
+missing_pacman=()
+missing_gems=()
+missing_paru=()
+missing_flatpak=()
+
+for pkg in "${pacman_pkgs[@]}"; do
+  is_installed "$pkg" || missing_pacman+=("$pkg")
+done
+for pkg in "${gems_pkgs[@]}"; do
+  is_installed "$pkg" || missing_gems+=("$pkg")
+done
+for pkg in "${paru_pkgs[@]}"; do
+  is_installed "$pkg" || missing_paru+=("$pkg")
+done
+for app in "${flatpak_ids[@]}"; do
+  is_flatpak_installed "$app" || missing_flatpak+=("$app")
+done
+
+config_count=0
+if [[ -d $stage/config ]]; then
+  config_count=$(find "$stage/config" -type f -o -type l | wc -l)
+fi
+
+current_theme=$(fristad-theme-current 2>/dev/null || echo "Unknown")
+normalize_theme() {
+  printf '%s' "${1,,}" | tr '-' ' '
+}
+theme_matches=0
+if [[ -n $theme && $theme != "Unknown" && $(normalize_theme "$current_theme") == $(normalize_theme "$theme") ]]; then
+  theme_matches=1
+fi
+
+report_plan() {
+  echo "Backup: $archive (format v$format_version, Fristad ${fristad_version:-unknown})"
+  if (( no_packages )); then
+    echo "Package installation skipped (--no-packages)"
+  else
+    echo "Pacman packages: ${#missing_pacman[@]} to install, $(( ${#pacman_pkgs[@]} - ${#missing_pacman[@]} )) already present"
+    echo "Gems packages: ${#missing_gems[@]} to install, $(( ${#gems_pkgs[@]} - ${#missing_gems[@]} )) already present"
+    echo "Paru packages: ${#missing_paru[@]} to install, $(( ${#paru_pkgs[@]} - ${#missing_paru[@]} )) already present"
+    echo "Flatpak apps: ${#missing_flatpak[@]} to install, $(( ${#flatpak_ids[@]} - ${#missing_flatpak[@]} )) already present"
+  fi
+  echo "Config files to lay down: $config_count"
+  if (( theme_matches )); then
+    echo "Theme: $theme (already active)"
+  else
+    echo "Theme: $theme (currently $current_theme)"
+  fi
+}
+
+report_plan
+
+if (( dry_run )); then
+  echo "Dry run: no changes made."
+  exit 0
+fi
+
+run_pacman() {
+  if (( EUID == 0 )); then
+    pacman -S --noconfirm --needed -- "$@"
+  else
+    sudo pacman -S --noconfirm --needed -- "$@"
+  fi
+}
+
+if (( no_packages == 0 )); then
+  arch_install=("${missing_pacman[@]}" "${missing_gems[@]}")
+  if (( ${#arch_install[@]} > 0 )); then
+    (( pacman_present )) || { echo "fristad-restore: pacman is required to install Arch packages" >&2; exit 1; }
+    echo "Installing ${#arch_install[@]} Arch packages..."
+    run_pacman "${arch_install[@]}"
+  fi
+
+  if (( ${#missing_paru[@]} > 0 )); then
+    (( paru_present )) || { echo "fristad-restore: paru is required to install ${#missing_paru[@]} AUR packages" >&2; exit 1; }
+    echo "Installing ${#missing_paru[@]} AUR packages..."
+    paru -S --noconfirm --needed -- "${missing_paru[@]}"
+  fi
+
+  if (( ${#missing_flatpak[@]} > 0 )); then
+    (( flatpak_present )) || { echo "fristad-restore: flatpak is required to install ${#missing_flatpak[@]} apps" >&2; exit 1; }
+    fristad-flatpak-ensure-flathub
+    echo "Installing ${#missing_flatpak[@]} Flatpak apps..."
+    flatpak install --user -y --noninteractive flathub "${missing_flatpak[@]}"
+  fi
+fi
+
+if [[ -d $stage/config ]]; then
+  mkdir -p "$HOME/.config"
+  if (( force )); then
+    cp -a -- "$stage/config/." "$HOME/.config/"
+  else
+    # Merge without removing user files added after the backup; identical files
+    # are simply rewritten with the same content, so a second run is a no-op.
+    while IFS= read -r -d '' item; do
+      rel=${item#"$stage/config/"}
+      dest="$HOME/.config/$rel"
+      if [[ -d $item && ! -L $item ]]; then
+        mkdir -p "$dest"
+      elif [[ -f $dest ]] && cmp -s -- "$item" "$dest"; then
+        continue
+      else
+        mkdir -p "$(dirname -- "$dest")"
+        cp -a -- "$item" "$dest"
+      fi
+    done < <(find "$stage/config" -print0)
+  fi
+  echo "Config restored to $HOME/.config"
+fi
+
+if [[ -n $theme && $theme != "Unknown" ]] && (( theme_matches == 0 )); then
+  if [[ -z ${WAYLAND_DISPLAY:-} && -z ${DISPLAY:-} ]]; then
+    FRISTAD_THEME_HEADLESS=1 fristad-theme-set "$theme"
+  else
+    fristad-theme-set "$theme"
+  fi
+elif [[ -n $theme ]]; then
+  echo "Theme $theme is already active"
+fi
+
+echo "Restore complete."

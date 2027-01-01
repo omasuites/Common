@@ -1,0 +1,26 @@
+#!/bin/bash
+
+# fristad:summary=Store a clipboard payload in cliphist unless it is marked sensitive
+# fristad:hidden=true
+
+# wl-paste --watch calls this with the payload on stdin, CLIPBOARD_TYPE set to
+# the offered MIME type, and CLIPBOARD_STATE set on copy/clear events. Password
+# managers advertise x-kde-passwordManagerHint on secret copies, and
+# wl-copy --sensitive marks copies that must not be retained by history.
+set -o pipefail
+
+case ${CLIPBOARD_STATE:-} in
+nil | clear | sensitive) exit 0 ;;
+esac
+
+types="${CLIPBOARD_TYPE:-}"
+if command -v wl-paste >/dev/null 2>&1; then
+  types+=$'\n'
+  types+=$(timeout 2s wl-paste --list-types 2>/dev/null || true)
+fi
+
+if tr ',;' '\n\n' <<<"$types" | grep -qix 'x-kde-passwordManagerHint'; then
+  exit 0
+fi
+
+exec cliphist store

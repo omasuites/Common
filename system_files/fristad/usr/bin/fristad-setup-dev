@@ -1,0 +1,41 @@
+#!/bin/bash
+
+# fristad:summary=Install the default development toolchain with mise
+# fristad:requires-sudo=true
+
+# mise comes from the Arch package and is activated for bash by
+# default/bash/init. The tool list is the shipped setup-dev.tools; each entry is
+# a fristad-install-dev-env name, so this adds no second way to install a runtime.
+# One failing tool does not stop the rest.
+
+set -uo pipefail
+
+if fristad-cmd-missing mise; then
+  echo "mise is not installed; it ships in Fristad's base packages" >&2
+  exit 1
+fi
+
+list=
+for candidate in \
+  "$FRISTAD_PATH/system_files/usr/share/fristad/mise/setup-dev.tools" \
+  /usr/share/fristad/mise/setup-dev.tools; do
+  if [[ -f $candidate ]]; then
+    list=$candidate
+    break
+  fi
+done
+if [[ -z $list ]]; then
+  echo "fristad-setup-dev: setup-dev.tools not found" >&2
+  exit 1
+fi
+
+failed=()
+while IFS= read -r tool; do
+  [[ -z $tool || $tool == "#"* ]] && continue
+  fristad-install-dev-env "$tool" || failed+=("$tool")
+done <"$list"
+
+if (( ${#failed[@]} )); then
+  echo "Could not set up: ${failed[*]}. Run 'ujust setup-dev' again to retry." >&2
+  exit 1
+fi

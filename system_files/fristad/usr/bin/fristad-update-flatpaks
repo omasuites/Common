@@ -1,0 +1,46 @@
+#!/bin/bash
+
+# fristad:summary=Update Fristad's Flatpak preinstalls (Chrome, Gradia, Discord, ArtCraft)
+
+# Fristad ships its browser, screenshot tool and chat app as Flathub Flatpaks,
+# and the ArtCraft Launcher (plus any suite apps the user installed) from
+# FlatPark (#2, #6, #39). They are outside pacman's transaction, so update them
+# as their own step after system packages. A missing Flatpak installation or a
+# failed remote is not a reason to abort the rest of an update.
+
+set -euo pipefail
+
+apps=(
+  com.google.Chrome
+  be.alexandervanhee.gradia
+  com.discordapp.Discord
+  ai.storyteller.artcraft-launcher
+)
+
+if fristad-cmd-missing flatpak; then
+  exit 0
+fi
+
+installed=$(flatpak list --app --columns=application 2>/dev/null) || {
+  echo -e "\e[33m\nWarning: could not list Flatpak apps; skipping Flatpak updates.\e[0m" >&2
+  exit 0
+}
+
+installed_apps=()
+for app in "${apps[@]}"; do
+  grep -Fxq -- "$app" <<<"$installed" && installed_apps+=("$app")
+done
+
+# Any other app the user installed from FlatPark updates alongside the launcher.
+while IFS=$'\t' read -r app origin; do
+  [[ $origin == "flatpark" ]] || continue
+  grep -Fxq -- "$app" <<<"${installed_apps[@]}" || installed_apps+=("$app")
+done < <(flatpak list --app --columns=application,origin 2>/dev/null || true)
+
+(( ${#installed_apps[@]} )) || exit 0
+
+echo -e "\e[32m\nUpdating Flatpak apps\e[0m"
+flatpak update --noninteractive --app "${installed_apps[@]}" || {
+  echo -e "\e[33mWarning: Flatpak app update failed; continuing.\e[0m" >&2
+  exit 0
+}

@@ -1,0 +1,6 @@
+#!/bin/bash
+
+# fristad:summary=Check if a Hyprland toggle is currently enabled.
+# fristad:args=<flag-name>
+
+[[ -f "$HOME/.local/state/fristad/toggles/hypr/$1.lua" ]]

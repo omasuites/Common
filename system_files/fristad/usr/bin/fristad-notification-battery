@@ -1,0 +1,5 @@
+#!/bin/bash
+
+# fristad:summary=Show the current battery status notification
+
+fristad-notification-send -g 󰁹 -u low "$(fristad-battery-status)"

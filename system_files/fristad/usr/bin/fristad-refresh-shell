@@ -1,0 +1,11 @@
+#!/bin/bash
+
+# fristad:summary=Reset shell.json to Fristad defaults
+# fristad:examples=fristad refresh shell
+
+set -euo pipefail
+
+fristad-refresh-config fristad/shell.json
+fristad-bar defaults
+
+fristad-restart-shell

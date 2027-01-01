@@ -1,0 +1,6 @@
+#!/bin/bash
+# fristad:summary=Launch the clipboard manager
+# fristad:group=menu
+# fristad:examples=fristad menu clipboard
+
+fristad-shell shell toggle fristad.clipboard

@@ -1,0 +1,19 @@
+#!/bin/bash
+
+# fristad:summary=Print the directory holding the shipped Brewfiles and the Homebrew installer pin
+# fristad:hidden=true
+
+# FRISTAD_HOMEBREW_DIR overrides, then a source checkout (dev-link), then the
+# installed path the common layer ships them to.
+for dir in \
+  "${FRISTAD_HOMEBREW_DIR:-}" \
+  "$FRISTAD_PATH/system_files/usr/share/fristad/homebrew" \
+  /usr/share/fristad/homebrew; do
+  if [[ -n $dir && -d $dir ]]; then
+    echo "$dir"
+    exit 0
+  fi
+done
+
+echo "fristad-brew-dir: no Homebrew bundle directory found" >&2
+exit 1

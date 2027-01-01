@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Name=Muse Code
+Comment=Start Muse Code in a terminal
+Exec=fristad-agent --agent muse --app-id=org.fristad.muse
+Icon=fristad-agent-muse
+X-Fristad-Titlebar-Icon=fristad-agent-muse-logo
+StartupWMClass=org.fristad.muse
+Terminal=false
+Type=Application
+Categories=Development;
+X-Fristad-Dock-Click=new

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Name=Crush
+Comment=Start Crush in a terminal
+Exec=fristad-agent --agent crush --app-id=org.fristad.crush
+Icon=fristad-agent-crush
+X-Fristad-Titlebar-Icon=fristad-agent-crush-logo
+StartupWMClass=org.fristad.crush
+Terminal=false
+Type=Application
+Categories=Development;
+X-Fristad-Dock-Click=new

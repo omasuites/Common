@@ -1,0 +1,52 @@
+#!/bin/bash
+
+# fristad:summary=Apply the current theme to the settled Flatpak apps
+# fristad:hidden=true
+
+# Chrome Flatpak, Gradia Flatpak and Discord Flatpak read their GTK color
+# scheme from their own Flatpak config directory. Chrome Flatpak also takes
+# BrowserThemeColor from the managed color policy when its sandbox can see it;
+# fristad-theme-set-browser writes the host policy. Plymouth is retinted by
+# fristad-theme-set-splash.
+
+set -euo pipefail
+
+fristad-cmd-present flatpak || exit 0
+
+COLORS_FILE="$HOME/.local/state/fristad/current/theme/colors.toml"
+mode=$(fristad-theme-color --file "$COLORS_FILE" mode 2>/dev/null || echo dark)
+if [[ $mode == "light" ]]; then
+  gtk_theme="Adwaita"
+  prefer_dark="0"
+else
+  gtk_theme="Adwaita-dark"
+  prefer_dark="1"
+fi
+
+# Only retint Flatpaks that are actually installed, and only write into an
+# existing config root so we never guess a sandbox path that is not mounted.
+for app_id in com.google.Chrome org.gnome.Gradia com.discordapp.Discord; do
+  flatpak info "$app_id" >/dev/null 2>&1 || continue
+  config_root="$HOME/.var/app/$app_id/config"
+  [[ -d $config_root ]] || continue
+
+  for gtk in gtk-3.0 gtk-4.0; do
+    dir="$config_root/$gtk"
+    [[ -d $dir ]] || continue
+    file="$dir/settings.ini"
+    tmp=$(mktemp "$dir/.settings.ini.XXXXXX")
+    printf '[Settings]\ngtk-theme=%s\ngtk-application-prefer-dark-theme=%s\n' "$gtk_theme" "$prefer_dark" >"$tmp"
+    mv -f "$tmp" "$file"
+  done
+
+  if [[ $app_id == "com.google.Chrome" ]]; then
+    policy_dir="$config_root/google-chrome/policies/managed"
+    [[ -d $policy_dir ]] || continue
+    accent=$(fristad-theme-color --file "$COLORS_FILE" accent 2>/dev/null || true)
+    source "$(dirname "${BASH_SOURCE[0]}")/../install/helpers/browser-policy.sh"
+    hex=$(browser_policy_theme_hex "$accent")
+    tmp=$(mktemp "$policy_dir/.color.json.XXXXXX")
+    printf '{"BrowserThemeColor": "%s", "BrowserColorScheme": "device"}\n' "$hex" >"$tmp"
+    mv -f "$tmp" "$policy_dir/color.json"
+  fi
+done

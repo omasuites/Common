@@ -1,0 +1,11 @@
+#!/bin/bash
+
+# fristad:summary=Install the Basecamp CLI and set it up
+# fristad:requires-sudo=true
+
+set -euo pipefail
+
+fristad-pkg-add-curated basecamp-cli
+
+# Signs in and connects the coding agents it finds.
+basecamp setup

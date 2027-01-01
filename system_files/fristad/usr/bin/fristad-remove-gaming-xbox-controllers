@@ -1,0 +1,28 @@
+#!/bin/bash
+
+# fristad:summary=Remove the xpadneo Xbox controller driver and its module config.
+# fristad:group=remove
+# fristad:name=gaming xbox-controllers
+# fristad:requires-sudo=true
+
+set -e
+
+echo "Removing Xbox controller Bluetooth support..."
+# Only the Xbox installer's own blacklist: hid-tmff2 suggests the same file for Thrustmaster wheels.
+installer_ran=false
+[[ -e /etc/modules-load.d/xpadneo.conf ]] || fristad-pkg-present xpadneo-dkms && installer_ran=true
+
+fristad-pkg-drop xpadneo linux-fristad-xpadneo linux-fristad-eevdf-xpadneo linux-fristad-muqss-xpadneo xpadneo-dkms
+
+legacy_blacklist=/etc/modprobe.d/blacklist-xpad.conf
+if $installer_ran && [[ -f $legacy_blacklist ]]; then
+  contents=$(sudo cat -- "$legacy_blacklist")
+  if [[ $contents == "blacklist xpad" ]]; then
+    sudo rm -f -- "$legacy_blacklist"
+  fi
+fi
+
+sudo rm -f -- /etc/modules-load.d/xpadneo.conf
+
+echo ""
+echo "Xbox controller Bluetooth support removed. Reboot to fully unload xpadneo."

@@ -1,0 +1,28 @@
+#!/bin/bash
+
+# fristad:summary=Toggle crash capture notifications
+
+if (( $# == 1 )) && [[ $1 == "-h" || $1 == "--help" ]]; then
+  echo "Usage: fristad-toggle-crash-capture"
+  exit 0
+fi
+
+if (( $# > 0 )); then
+  echo "Usage: fristad-toggle-crash-capture" >&2
+  exit 1
+fi
+
+# nf-md-robot_dead, escaped so this file reads without a Nerd Font.
+readonly CRASH_GLYPH=$'\U000f16a1'
+
+fristad-toggle crash-capture-off
+
+# The unit checks the same flag with ConditionPathExists, so stopping and
+# starting only settles this session; the next login reads the flag itself.
+if fristad-toggle-enabled crash-capture-off; then
+  systemctl --user stop fristad-crash-watch.service
+  fristad-notification-send -g "$CRASH_GLYPH" "$(fristad-i18n crash.captureDisabled)"
+else
+  systemctl --user start fristad-crash-watch.service
+  fristad-notification-send -g "$CRASH_GLYPH" "$(fristad-i18n crash.captureEnabled)"
+fi

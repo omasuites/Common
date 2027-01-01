@@ -1,0 +1,334 @@
+#!/bin/bash
+
+# fristad:summary=Check post-update health and offer a one-command Snapper rollback
+# fristad:args=[check | mark-good | rollback [NUMBER]] [--post-update] [--no-reboot] [--json]
+# fristad:examples=fristad update health | fristad update health rollback
+# fristad:requires-sudo=true
+
+set -euo pipefail
+
+if [[ -n ${FRISTAD_UPDATE_HEALTH_STATE_DIR:-} ]]; then
+  state_dir=$FRISTAD_UPDATE_HEALTH_STATE_DIR
+elif [[ ${FRISTAD_PATH:-/usr/share/fristad} == "/usr/share/fristad" ]]; then
+  state_dir=/var/lib/fristad/update-health
+else
+  state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/fristad/update-health"
+fi
+marker_file="$state_dir/last-known-good"
+sys_root=${FRISTAD_UPDATE_HEALTH_SYS_ROOT:-/}
+
+usage() {
+  cat <<'EOF'
+Usage: fristad-update-health [check | mark-good | rollback [NUMBER]] [--post-update] [--no-reboot] [--json]
+
+After an update, checks the compositor, session services, graphics driver
+(including NVIDIA) and a doctor quick pass. On failure, prints a single command
+that restores the last-known-good Snapper snapshot, usable from a TTY even when
+the graphical session is dead. Rollback is prompt-only, never automatic.
+
+Commands:
+  check                Run the health checks (default)
+  mark-good [NUMBER]   Record the latest (or given) snapshot as last-known-good
+  rollback [NUMBER]    Roll back to the recorded snapshot and reboot
+
+Options:
+  --post-update        Check, mark the pre-update snapshot good on success and
+                       offer rollback on failure (used by fristad-update)
+  --no-reboot          Stage a rollback without rebooting
+  --json               Print check results as JSON
+EOF
+}
+
+mode="check"
+post_update=0
+do_reboot=1
+json_output=0
+rollback_target=""
+
+while (( $# > 0 )); do
+  case "$1" in
+    check | mark-good) mode=$1; shift ;;
+    rollback)
+      mode=rollback
+      shift
+      if (( $# > 0 )) && [[ $1 =~ ^[0-9]+$ ]]; then
+        rollback_target=$1
+        shift
+      fi
+      ;;
+    --post-update) post_update=1; shift ;;
+    --no-reboot) do_reboot=0; shift ;;
+    --json) json_output=1; shift ;;
+    -h | --help) usage; exit 0 ;;
+    *)
+      echo "fristad-update-health: unknown argument: $1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
+
+run_privileged() {
+  if (( EUID == 0 )); then
+    "$@"
+  else
+    sudo "$@"
+  fi
+}
+
+snapshot_numbers() {
+  command -v snapper >/dev/null 2>&1 || return 0
+  local csv
+  if (( EUID == 0 )); then
+    csv=$(snapper -c root list --csvout 2>/dev/null) || return 0
+  else
+    # The post-update hook runs after sudo authorization has been released.
+    csv=$(sudo -n snapper -c root list --csvout 2>/dev/null) || return 0
+  fi
+  awk -F, 'NR > 1 { for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+$/) { print $i; break } }' <<<"$csv" | sort -rn
+}
+
+marker_snapshot() {
+  [[ -f $marker_file ]] || return 0
+  sed -n 's/^snapshot=//p' "$marker_file" | head -n1
+}
+
+mark_last_known_good() {
+  local snapshot=${1:-}
+  [[ -n $snapshot ]] || snapshot=$(snapshot_numbers | head -n1)
+  # Snapper is optional; without a snapshot there is nothing to record.
+  [[ $snapshot =~ ^[0-9]+$ ]] || return 0
+
+  mkdir -p "$state_dir"
+  {
+    printf 'snapshot=%s\n' "$snapshot"
+    printf 'fristad_version=%s\n' "$(fristad-version 2>/dev/null || echo unknown)"
+    printf 'recorded_at=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  } >"$marker_file"
+
+  # NUMBER_LIMIT in Fristad's Snapper config keeps only the last few snapshots;
+  # flag this rollback point important so NUMBER_LIMIT_IMPORTANT protects it.
+  if (( EUID == 0 )); then
+    snapper -c root modify --important yes "$snapshot" >/dev/null 2>&1 || true
+  else
+    sudo -n snapper -c root modify --important yes "$snapshot" >/dev/null 2>&1 || true
+  fi
+  echo "Recorded snapshot $snapshot as last-known-good (protected from Snapper number cleanup)."
+}
+
+do_rollback() {
+  local target=${1:-}
+  [[ -n $target ]] || target=$(marker_snapshot)
+  [[ -n $target ]] || target=$(snapshot_numbers | head -n1)
+  if [[ ! $target =~ ^[0-9]+$ ]]; then
+    echo "fristad-update-health: no Snapper snapshot found to roll back to" >&2
+    return 1
+  fi
+
+  local backend
+  backend=$(fristad-boot-backend 2>/dev/null || echo limine)
+  echo "Rolling back to snapshot $target ($backend)..."
+  if [[ $backend == systemd-boot ]]; then
+    run_privileged fristad-boot-sync restore-stage "$target"
+    if (( do_reboot )); then
+      run_privileged systemctl reboot --no-wall
+    else
+      echo "Rollback staged; reboot to complete it."
+    fi
+  else
+    run_privileged limine-snapper-restore
+  fi
+}
+
+declare -a CHECK_NAMES=() CHECK_STATUSES=() CHECK_DETAILS=()
+record_check() {
+  CHECK_NAMES+=("$1")
+  CHECK_STATUSES+=("$2")
+  CHECK_DETAILS+=("$3")
+}
+
+check_compositor() {
+  if [[ -z ${WAYLAND_DISPLAY:-} && ${XDG_SESSION_TYPE:-} != wayland ]] && ! pgrep -x Hyprland >/dev/null 2>&1; then
+    record_check compositor skip "no graphical session"
+    return 0
+  fi
+  if pgrep -x Hyprland >/dev/null 2>&1; then
+    record_check compositor pass "Hyprland is running"
+  else
+    record_check compositor fail "Hyprland is not running; the compositor failed to start"
+  fi
+}
+
+check_session_services() {
+  if ! command -v systemctl >/dev/null 2>&1; then
+    record_check session skip "systemd not available"
+    return 0
+  fi
+
+  local -a system_services user_services failed=()
+  read -ra system_services <<<"${FRISTAD_UPDATE_HEALTH_SYSTEM_SERVICES:-greetd.service systemd-user-sessions.service}"
+  read -ra user_services <<<"${FRISTAD_UPDATE_HEALTH_USER_SERVICES:-default.target}"
+  local service
+  for service in "${system_services[@]}"; do
+    timeout 3 systemctl is-active --quiet "$service" 2>/dev/null || failed+=("$service")
+  done
+  for service in "${user_services[@]}"; do
+    timeout 3 systemctl --user is-active --quiet "$service" 2>/dev/null || failed+=("user/$service")
+  done
+
+  if (( ${#failed[@]} == 0 )); then
+    record_check session pass "greetd and core session services are active"
+  else
+    record_check session fail "inactive session services: ${failed[*]}"
+  fi
+}
+
+check_graphics() {
+  local nvidia=0 module
+  if fristad-hw-nvidia >/dev/null 2>&1; then
+    nvidia=1
+  fi
+
+  local lsmod_out=""
+  if command -v lsmod >/dev/null 2>&1; then
+    lsmod_out=$(lsmod 2>/dev/null || true)
+  fi
+
+  if (( nvidia )); then
+    if [[ -d ${sys_root}/sys/module/nvidia || -e ${sys_root}/proc/driver/nvidia/version ]] ||
+      grep -Eq '^nvidia([[:space:]]|$)' <<<"$lsmod_out"; then
+      record_check graphics pass "NVIDIA kernel module is loaded"
+    else
+      record_check graphics fail "NVIDIA kernel module is not loaded; graphics may be black"
+    fi
+    return 0
+  fi
+
+  if compgen -G "${sys_root}/sys/class/drm/card*" >/dev/null ||
+    grep -Eq '^(amdgpu|i915|xe|nouveau|virtio_gpu|msm|v3d|panfrost)([[:space:]]|$)' <<<"$lsmod_out"; then
+    record_check graphics pass "graphics driver is loaded"
+  else
+    record_check graphics fail "no graphics driver or DRM device found"
+  fi
+}
+
+check_doctor() {
+  local output=""
+  if command -v fristad-doctor >/dev/null 2>&1; then
+    # Use a narrow, offline-safe subset; network and key trust are checked by
+    # `fristad doctor` itself, not by post-update session health.
+    if output=$(fristad-doctor --json pacman-db pacman-locks config-symlinks 2>&1); then
+      if [[ -z $output ]] || jq -e '.exit_code == 0' <<<"$output" >/dev/null 2>&1; then
+        record_check doctor pass "doctor quick pass ok"
+      else
+        record_check doctor fail "$output"
+      fi
+    else
+      record_check doctor fail "${output:-doctor quick pass failed}"
+    fi
+    return 0
+  fi
+
+  # Built-in quick pass until a full doctor command is installed: check the
+  # pacman database and lock, broken symlinks in Fristad config, and failed units.
+  local -a problems=()
+  local lock_file=${FRISTAD_UPDATE_HEALTH_PACMAN_LOCK:-/var/lib/pacman/db.lck}
+  [[ ! -e $lock_file ]] || problems+=("stale pacman lock")
+  if command -v pacman >/dev/null 2>&1; then
+    pacman -Q >/dev/null 2>&1 || problems+=("pacman database unreadable")
+  fi
+  if [[ -d $HOME/.config/fristad ]]; then
+    [[ -z $(find "$HOME/.config/fristad" -xtype l -print -quit 2>/dev/null) ]] ||
+      problems+=("broken symlinks in ~/.config/fristad")
+  fi
+  if command -v systemctl >/dev/null 2>&1; then
+    [[ -z $(timeout 3 systemctl --failed --no-legend 2>/dev/null) ]] ||
+      problems+=("failed systemd units")
+  fi
+
+  if (( ${#problems[@]} == 0 )); then
+    record_check doctor pass "doctor quick pass ok"
+  else
+    record_check doctor fail "${problems[*]}"
+  fi
+}
+
+run_checks() {
+  check_compositor
+  check_session_services
+  check_graphics
+  check_doctor
+}
+
+print_results() {
+  local index
+  if (( json_output )); then
+    jq -n \
+      --argjson names "$(printf '%s\n' "${CHECK_NAMES[@]}" | jq -Rsc 'split("\n") | map(select(length > 0))')" \
+      --argjson statuses "$(printf '%s\n' "${CHECK_STATUSES[@]}" | jq -Rsc 'split("\n") | map(select(length > 0))')" \
+      --argjson details "$(printf '%s\n' "${CHECK_DETAILS[@]}" | jq -Rsc 'split("\n") | map(select(length > 0))')" \
+      '[range(0; ($names | length)) | {check: $names[.], status: $statuses[.], detail: $details[.]}]'
+    return 0
+  fi
+
+  for index in "${!CHECK_NAMES[@]}"; do
+    case "${CHECK_STATUSES[$index]}" in
+      pass) printf '  OK   %-12s %s\n' "${CHECK_NAMES[$index]}" "${CHECK_DETAILS[$index]}" ;;
+      skip) printf '  SKIP %-12s %s\n' "${CHECK_NAMES[$index]}" "${CHECK_DETAILS[$index]}" ;;
+      fail) printf '  FAIL %-12s %s\n' "${CHECK_NAMES[$index]}" "${CHECK_DETAILS[$index]}" >&2 ;;
+    esac
+  done
+}
+
+offer_rollback() {
+  local target
+  target=$(marker_snapshot)
+  [[ -n $target ]] || target=$(snapshot_numbers | head -n1)
+
+  echo "" >&2
+  echo "Post-update health check failed. Do not trust this session until it is fixed." >&2
+  if [[ -z $target ]]; then
+    echo "No Snapper snapshot was found; check 'fristad snapshot list' from a TTY." >&2
+    return 0
+  fi
+
+  echo "Roll back from a TTY (Ctrl+Alt+F3 if the screen is black) with one command:" >&2
+  echo "  sudo fristad-update-health rollback $target" >&2
+
+  if [[ -t 0 && -t 1 && -z ${FRISTAD_UPDATE_UNATTENDED:-} ]] && command -v gum >/dev/null 2>&1; then
+    if gum confirm "Roll back to snapshot $target now?"; then
+      do_rollback "$target"
+    fi
+  fi
+}
+
+case "$mode" in
+  mark-good)
+    mark_last_known_good "$rollback_target"
+    ;;
+  rollback)
+    do_rollback "$rollback_target"
+    ;;
+  check)
+    run_checks
+    print_results
+
+    failures=0
+    for status in "${CHECK_STATUSES[@]}"; do
+      [[ $status == fail ]] && failures=$((failures + 1))
+    done
+
+    if (( failures > 0 )); then
+      offer_rollback
+      (( post_update )) && exit 0
+      exit 1
+    fi
+
+    if (( post_update )); then
+      if [[ -z $(snapshot_numbers | head -n1) ]]; then
+        echo "Warning: no Snapper snapshot found; rollback after a failed update is unavailable." >&2
+      fi
+      mark_last_known_good
+    fi
+    ;;
+esac

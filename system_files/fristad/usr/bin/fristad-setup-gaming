@@ -1,0 +1,148 @@
+#!/bin/bash
+
+# fristad:summary=Opt in to gaming: Steam from Arch multilib, gamemode, MangoHud, 32-bit drivers and controller support
+# fristad:args=[--yes]
+# fristad:examples=fristad setup-gaming | fristad setup-gaming --yes
+# fristad:requires-sudo=true
+
+# An opt-in recipe, never part of the base install. Everything is installed
+# from Arch repositories (Steam from multilib, never Flatpak) by delegating to
+# Fristad's existing gaming internals; this script only does preflight checks
+# and reports the undo path.
+
+set -euo pipefail
+
+if (( $# >= 1 )) && [[ $1 == "-h" || $1 == "--help" ]]; then
+  echo "Usage: fristad-setup-gaming [--yes]"
+  exit 0
+fi
+
+yes=false
+if (( $# > 1 )) || { (( $# == 1 )) && [[ $1 != "--yes" ]]; }; then
+  echo "Usage: fristad-setup-gaming [--yes]" >&2
+  exit 3
+fi
+[[ ${1:-} == "--yes" ]] && yes=true
+
+pci_path=${FRISTAD_GAMING_PCI_PATH:-/sys/bus/pci/devices}
+pacman_conf=${FRISTAD_GAMING_PACMAN_CONF:-/etc/pacman.conf}
+udev_dirs=${FRISTAD_GAMING_UDEV_DIRS:-/usr/lib/udev/rules.d /etc/udev/rules.d}
+
+multilib_enabled() {
+  awk '
+    /^[[:space:]]*\[/ {
+      section = $0
+      gsub(/^[[:space:]]*\[|\][[:space:]]*$/, "", section)
+      next
+    }
+    section == "multilib" && /^[[:space:]]*(Include|Server)[[:space:]]*=/ { found = 1; exit }
+    END { exit !found }
+  ' "$pacman_conf"
+}
+
+detect_gpus() {
+  local device vendor class
+  [[ -d $pci_path ]] || return 1
+  for device in "$pci_path"/*; do
+    [[ -f $device/class && -f $device/vendor ]] || continue
+    { class=$(<"$device/class"); } 2>/dev/null || continue
+    [[ $class == 0x03* ]] || continue
+    { vendor=$(<"$device/vendor"); } 2>/dev/null || continue
+    case "$vendor" in
+      0x10de) echo NVIDIA ;;
+      0x1002) echo AMD ;;
+      0x8086) echo Intel ;;
+    esac
+  done | sort -u
+}
+
+controller_rules_present() {
+  local dir
+  for dir in $udev_dirs; do
+    [[ -n $(find "$dir" -maxdepth 1 -name '*xpadneo*.rules' -print -quit 2>/dev/null) ]] && return 0
+  done
+  return 1
+}
+
+echo "Checking gaming prerequisites..."
+
+if ! fristad-hw-x86; then
+  echo "Error: Steam from Arch multilib requires an x86_64 system; this machine is not x86_64." >&2
+  exit 1
+fi
+
+if [[ ! -f $pacman_conf ]] || ! multilib_enabled; then
+  echo "Error: the Arch multilib repository is not enabled in $pacman_conf." >&2
+  echo "Steam and 32-bit graphics libraries need multilib; enable it and rerun 'ujust setup-gaming'." >&2
+  exit 1
+fi
+
+mapfile -t vendors < <(detect_gpus)
+if (( ${#vendors[@]} == 0 )); then
+  echo "Error: no NVIDIA, AMD or Intel graphics card was found." >&2
+  echo "Steam needs a supported GPU; check the hardware before enabling gaming." >&2
+  exit 1
+fi
+
+for vendor in "${vendors[@]}"; do
+  case "$vendor" in
+    NVIDIA)
+      if ! fristad-pkg-present nvidia-utils && ! fristad-pkg-present nvidia-580xx-utils; then
+        echo "Error: an NVIDIA GPU was detected but no NVIDIA driver is installed." >&2
+        echo "Install nvidia-utils (or nvidia-580xx-utils for Maxwell/Pascal/Volta) first, then rerun 'ujust setup-gaming'." >&2
+        exit 1
+      fi
+      ;;
+    AMD | Intel)
+      if ! fristad-pkg-present mesa; then
+        echo "Error: an $vendor GPU was detected but the Mesa driver is not installed." >&2
+        echo "Install mesa first, then rerun 'ujust setup-gaming'." >&2
+        exit 1
+      fi
+      ;;
+  esac
+done
+
+echo "Detected GPU driver(s): ${vendors[*]}"
+
+install_controllers=false
+if controller_rules_present; then
+  echo "Controller udev rules are present."
+else
+  echo "Xbox controller udev rules are not installed."
+  if [[ $yes == "true" ]]; then
+    install_controllers=true
+  elif [[ -t 0 ]] && gum confirm "Install Xbox controller support (udev rules and Bluetooth driver)?"; then
+    install_controllers=true
+  else
+    echo "Skipping controller support; run 'fristad-install-gaming-xbox-controllers' later if you need it."
+  fi
+fi
+
+echo "Installing Steam (Arch multilib) and 32-bit graphics libraries..."
+fristad-install-gaming-steam
+
+echo "Installing MangoHud, GameMode and Gamescope..."
+fristad-install-gaming-tools
+
+if [[ $install_controllers == "true" ]]; then
+  echo "Installing Xbox controller support..."
+  fristad-install-gaming-xbox-controllers
+fi
+
+if ! fristad-pkg-present steam mangohud gamemode; then
+  echo "Error: Steam, MangoHud and GameMode did not all install cleanly." >&2
+  echo "Run 'fristad doctor' for package and repository health, then retry 'ujust setup-gaming'." >&2
+  exit 1
+fi
+
+echo ""
+echo "Gaming setup complete: Steam from Arch multilib, gamemode, MangoHud and 32-bit graphics libraries."
+echo ""
+echo "To undo:"
+echo "  fristad-remove-gaming-steam   # removes Steam and its game libraries, configs and caches"
+echo "  fristad-remove-gaming-tools   # removes gamemode, MangoHud and Gamescope"
+if [[ $install_controllers == "true" ]]; then
+  echo "  fristad-pkg-drop xpadneo xpadneo-dkms linux-fristad-xpadneo   # undo Xbox controller driver packages"
+fi
+echo "  32-bit GPU libraries remain for other 32-bit apps; list them with 'pacman -Qq | grep \"^lib32-\"' and drop with fristad-pkg-drop"

@@ -1,0 +1,39 @@
+#!/bin/bash
+
+# fristad:summary=Install an opt-in Homebrew bundle, or list the bundles
+# fristad:args=[<bundle>]
+# fristad:examples=fristad install bundle | fristad install bundle cli
+
+# Bundles are the Brewfiles in the shipped homebrew directory
+# (system_files/usr/share/fristad/homebrew). The first line of each is
+# `# description: ...`; the Install > Homebrew menu rows and the ujust recipe
+# call this command, so there is one list.
+
+set -euo pipefail
+
+dir=$(fristad-brew-dir)
+
+if (( $# == 0 )); then
+  for file in "$dir"/*.Brewfile; do
+    name=$(basename "$file" .Brewfile)
+    description=$(sed -n '1s/^# description: //p' "$file")
+    printf '%s\t%s\n' "$name" "$description"
+  done
+  exit 0
+fi
+
+name=$1
+if [[ ! $name =~ ^[a-z][a-z0-9-]*$ || ! -f $dir/$name.Brewfile ]]; then
+  echo "fristad-install-bundle: no bundle named '$name'. Available:" >&2
+  fristad-install-bundle >&2
+  exit 1
+fi
+
+source "$FRISTAD_PATH/default/bash/brew-env"
+if [[ -z ${HOMEBREW_PREFIX:-} ]]; then
+  echo "Homebrew is not set up for your user. Run 'ujust setup-brew' first." >&2
+  exit 1
+fi
+
+# --no-upgrade: a bundle adds tools; upgrading is ujust update's job.
+brew bundle --no-upgrade --file="$dir/$name.Brewfile"

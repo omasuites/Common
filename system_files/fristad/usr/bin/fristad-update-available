@@ -1,0 +1,22 @@
+#!/bin/bash
+
+# fristad:summary=Check whether Fristad or Arch package updates are available.
+
+set -euo pipefail
+
+# checkupdates reads every configured repository: public Arch mirrors and the
+# active Gems channel (stable or testing). There are no upstream Omarchy
+# endpoints or dev-checkout fetches to consult.
+check_status=0
+check_output=$(checkupdates --nocolor 2>/dev/null) || check_status=$?
+
+if (( check_status == 0 )) && [[ -n $check_output ]]; then
+  printf '%s\n' "$check_output"
+  exit 0
+elif (( check_status == 0 || check_status == 2 )); then
+  echo "Fristad is up to date"
+  exit 1
+else
+  echo "Could not check for Fristad updates" >&2
+  exit 2
+fi

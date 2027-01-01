@@ -1,0 +1,50 @@
+#!/bin/bash
+
+# fristad:summary=Show or set the power profile (performance, balanced, power-saver)
+# fristad:args=[status] | set <performance|balanced|power-saver> | autodetect
+# fristad:examples=fristad power profile status | fristad power profile set balanced
+
+STATE_DIR="${FRISTAD_POWERPROFILES_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/fristad/powerprofiles}"
+
+usage() {
+  echo "Usage: fristad-power-profile [status|set <profile>|autodetect]" >&2
+}
+
+status_json() {
+  local active ac battery available
+
+  active=$(busctl --json=short get-property net.hadess.PowerProfiles /net/hadess/PowerProfiles net.hadess.PowerProfiles ActiveProfile 2>/dev/null |
+    jq -r '.data // empty' 2>/dev/null)
+  ac=$(cat "$STATE_DIR/ac" 2>/dev/null || true)
+  battery=$(cat "$STATE_DIR/battery" 2>/dev/null || true)
+  available=$(fristad-powerprofiles-list | jq -R -s -c 'split("\n") | map(select(length > 0))' 2>/dev/null || echo '[]')
+
+  jq -n --arg active "$active" --arg ac "$ac" --arg battery "$battery" \
+    --argjson available "$available" \
+    '{active:$active, ac:$ac, battery:$battery, available:$available}'
+}
+
+case "${1:-status}" in
+  -h | --help)
+    echo "Usage: fristad-power-profile [status|set <profile>|autodetect]"
+    exit 0
+    ;;
+  status)
+    (( $# == 1 )) || { usage; exit 1; }
+    status_json
+    ;;
+  set)
+    (( $# == 2 )) || { usage; exit 1; }
+    fristad-powerprofiles-set autodetect "$2" || exit
+    status_json
+    ;;
+  autodetect)
+    (( $# == 1 )) || { usage; exit 1; }
+    fristad-powerprofiles-init || exit
+    status_json
+    ;;
+  *)
+    usage
+    exit 1
+    ;;
+esac

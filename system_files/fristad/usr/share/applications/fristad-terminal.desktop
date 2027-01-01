@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Name=Terminal
+Comment=Open the default terminal
+Exec=fristad-launch-terminal
+Icon=fristad-terminal
+Terminal=false
+Type=Application
+Categories=System;
+X-Fristad-Dock-Click=new

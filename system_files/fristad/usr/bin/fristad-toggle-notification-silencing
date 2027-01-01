@@ -1,0 +1,16 @@
+#!/bin/bash
+
+# fristad:summary=Toggle notification do-not-disturb mode
+
+if (( $# == 1 )) && [[ $1 == "-h" || $1 == "--help" ]]; then
+  echo "Usage: fristad-toggle-notification-silencing"
+  exit 0
+fi
+
+if (( $# > 0 )); then
+  echo "Usage: fristad-toggle-notification-silencing" >&2
+  exit 1
+fi
+
+state=$(fristad-shell notifications toggleDnd 2>/dev/null || echo "")
+fristad-shell -q fristad.indicators refresh

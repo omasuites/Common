@@ -1,0 +1,18 @@
+#!/bin/bash
+
+# fristad:summary=Print the active Gems package channel
+
+set -euo pipefail
+
+# Only Gems has channels (stable and testing); the Arch side is rolling public
+# mirrors. Report unknown until a Fristad core package is installed.
+if pacman -Qq fristad fristad-settings >/dev/null 2>&1 ||
+  pacman -Qq fristad fristad-settings >/dev/null 2>&1; then
+  channel=$(fristad-version-channel 2>/dev/null | awk '{ print $1 }')
+  case "$channel" in
+    stable | testing) echo "$channel" ;;
+    *) echo unknown ;;
+  esac
+else
+  echo unknown
+fi

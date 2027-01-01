@@ -1,0 +1,12 @@
+#!/bin/bash
+
+# fristad:summary=Install Heroic Games Launcher (Epic, GOG, Amazon Prime Gaming) with graphics drivers.
+# fristad:requires-sudo=true
+
+set -e
+
+echo "Installing Heroic Games Launcher..."
+fristad-pkg-add heroic-games-launcher-bin steam-devices
+fristad-install-gaming-gpu-lib32
+
+setsid uwsm-app -- gtk-launch heroic >/dev/null 2>&1 &

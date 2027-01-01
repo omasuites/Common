@@ -1,0 +1,6 @@
+#!/bin/bash
+# fristad:summary=Launch emojis
+# fristad:group=menu
+# fristad:examples=fristad menu emoji
+
+fristad-shell shell toggle fristad.emojis

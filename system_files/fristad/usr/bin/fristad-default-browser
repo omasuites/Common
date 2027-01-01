@@ -1,0 +1,69 @@
+#!/bin/bash
+
+# fristad:summary=Set the default browser for Fristad and XDG handlers
+# fristad:args=[chrome|brave|brave-origin|edge|firefox|zen|ladybird]
+# fristad:examples=fristad default browser chrome | fristad default browser firefox
+
+installing=false
+if [[ ${1:-} == "--install" ]]; then
+  installing=true
+  shift
+fi
+
+if (($# == 0)); then
+  current_browser=$(fristad-cmd-default-browser)
+  case "$current_browser" in
+  com.google.Chrome.desktop) echo "chrome" ;;
+  google-chrome.desktop) echo "chrome" ;;
+  brave-browser.desktop) echo "brave" ;;
+  brave-origin.desktop) echo "brave-origin" ;;
+  microsoft-edge.desktop) echo "edge" ;;
+  firefox.desktop) echo "firefox" ;;
+  zen.desktop) echo "zen" ;;
+  org.ladybird.Ladybird.desktop) echo "ladybird" ;;
+  *) echo "$current_browser" ;;
+  esac
+  exit 0
+fi
+
+case "$1" in
+chrome) browser="chrome"; command="flatpak"; flatpak_app="com.google.Chrome"; desktop_id="com.google.Chrome.desktop"; name="Chrome"; glyph=󰊯 ;;
+brave) browser="brave"; command="brave"; desktop_id="brave-browser.desktop"; name="Brave"; glyph=󰖟 ;;
+brave-origin) browser="brave-origin"; command="brave-origin"; desktop_id="brave-origin.desktop"; name="Brave Origin"; glyph=󰖟 ;;
+edge) browser="edge"; command="microsoft-edge-stable"; desktop_id="microsoft-edge.desktop"; name="Edge"; glyph=󰇩 ;;
+firefox) browser="firefox"; command="firefox"; desktop_id="firefox.desktop"; name="Firefox"; glyph=󰈹 ;;
+zen) browser="zen"; command="zen-browser"; desktop_id="zen.desktop"; name="Zen"; glyph=󰖟 ;;
+ladybird) browser="ladybird"; command="ladybird"; desktop_id="org.ladybird.Ladybird.desktop"; name="Ladybird"; glyph= ;;
+*)
+  echo "Usage: fristad-default-browser <chrome|brave|brave-origin|edge|firefox|zen|ladybird>"
+  exit 1
+  ;;
+esac
+
+if [[ -n ${flatpak_app:-} ]]; then
+  if ! flatpak info "$flatpak_app" >/dev/null 2>&1; then
+    if [[ $installing == "false" ]]; then
+      exec fristad-launch-floating-terminal-with-presentation fristad-default-browser --install "$browser"
+    else
+      fristad-install-browser "$browser" || exit 1
+    fi
+  fi
+elif fristad-cmd-missing "$command"; then
+  if [[ $installing == "false" ]]; then
+    exec fristad-launch-floating-terminal-with-presentation fristad-default-browser --install "$browser"
+  else
+    fristad-install-browser "$browser" || exit 1
+  fi
+elif [[ $browser != "firefox" && $browser != "zen" && $browser != "ladybird" ]] && ! fristad-install-browser-extensions --check "$browser"; then
+  # The bundled extensions reach each browser through copies taken at setup,
+  # which go stale when an extension or its id changes.
+  [[ $installing == "true" ]] && echo "Updating $name browser extensions..."
+  fristad-install-browser-extensions "$browser" || exit 1
+fi
+
+# xdg-settings checks what it set by reading the handler back, which the
+# desktop-specific list would answer with fristad-browser.desktop, so it must
+# only see mimeapps.list, where the browser itself is kept.
+env -u BROWSER XDG_CURRENT_DESKTOP= xdg-settings set default-web-browser "$desktop_id" || exit 1
+
+fristad-notification-send -g $glyph "$(fristad-i18n default.browserSet "$name")"

@@ -1,0 +1,36 @@
+#!/bin/bash
+
+# fristad:summary=Open the Fristad background switcher
+# fristad:group=theme
+# fristad:name=bg-switcher
+# fristad:aliases=fristad background
+
+print_rows=false
+if [[ ${1:-} == "--print-rows" ]]; then
+  print_rows=true
+  shift
+fi
+
+theme_name=$(cat "$HOME/.local/state/fristad/current/theme.name" 2>/dev/null)
+current_background=$(readlink -f "$HOME/.local/state/fristad/current/background" 2>/dev/null)
+
+if [[ $print_rows == "true" ]]; then
+  exec fristad-menu-images \
+    --lazy-thumbnails \
+    --print-rows \
+    --selected "$current_background" \
+    "$HOME/.local/state/fristad/current/theme/backgrounds" \
+    "$HOME/.config/fristad/backgrounds/$theme_name"
+else
+  fristad-menu-images \
+    --selected "$current_background" \
+    "$HOME/.local/state/fristad/current/theme/backgrounds" \
+    "$HOME/.config/fristad/backgrounds/$theme_name"
+  status=$?
+
+  if (( status == 3 )); then
+    fristad-notification-send "$(fristad-i18n theme.noBackground)" -t 2000
+  fi
+
+  exit "$status"
+fi

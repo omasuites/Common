@@ -1,0 +1,5 @@
+#!/bin/bash
+
+# fristad:summary=Detect ASUS ExpertBook B9406 series laptops on Intel Panther Lake.
+
+fristad-hw-match "B9406" && fristad-hw-intel-ptl

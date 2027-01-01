@@ -1,0 +1,10 @@
+#!/bin/bash
+
+# fristad:summary=Update Homebrew packages when Homebrew is set up
+
+source "$FRISTAD_PATH/default/bash/brew-env"
+
+if [[ -n ${HOMEBREW_PREFIX:-} ]]; then
+  echo -e "\e[32m\n$(fristad-i18n update.brew)\e[0m"
+  brew update && brew upgrade
+fi

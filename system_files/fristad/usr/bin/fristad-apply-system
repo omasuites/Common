@@ -1,0 +1,102 @@
+#!/bin/bash
+
+# fristad:summary=Apply Fristad system setup in the installed target
+# fristad:group=apply
+# fristad:requires-sudo=true
+# fristad:examples=fristad apply system --install-user dhh --first-install
+# fristad:hidden=true
+
+set -euo pipefail
+
+usage() {
+  cat <<USAGE
+Usage: fristad apply system --install-user USER [--first-install|--upgrade]
+       fristad apply system --defer-provisioning --first-install
+
+Runs root-owned Fristad system setup. The ISO calls this in the target chroot
+after packages are installed and the target user exists. It also calls
+fristad-apply-hardware, so hardware setup cannot be accidentally skipped.
+
+--defer-provisioning runs without an install user: deferred-provisioning installs create the user at
+first boot, so scripts that grant group memberships record them in
+/var/lib/fristad/provisioning/groups instead of calling usermod.
+USAGE
+}
+
+install_user="${FRISTAD_INSTALL_USER:-}"
+first_install=0
+upgrade=0
+defer_provisioning=0
+
+while (($#)); do
+  case "$1" in
+    --install-user)
+      install_user="${2:-}"
+      shift 2
+      ;;
+    --defer-provisioning)
+      defer_provisioning=1
+      shift
+      ;;
+    --first-install)
+      first_install=1
+      shift
+      ;;
+    --upgrade)
+      upgrade=1
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $1" >&2
+      usage >&2
+      exit 1
+      ;;
+  esac
+done
+
+if (( EUID != 0 )); then
+  echo "Error: fristad-apply-system must run as root" >&2
+  exit 1
+fi
+
+if (( defer_provisioning )); then
+  install_user=""
+else
+  if [[ -z $install_user || $install_user == "root" ]]; then
+    echo "Error: --install-user must name the target non-root user" >&2
+    exit 1
+  fi
+
+  if ! getent passwd "$install_user" >/dev/null; then
+    echo "Error: user '$install_user' does not exist" >&2
+    exit 1
+  fi
+fi
+
+export FRISTAD_INSTALL_USER="$install_user"
+export FRISTAD_FIRST_INSTALL="$first_install"
+export FRISTAD_UPGRADE="$upgrade"
+export FRISTAD_PATH="${FRISTAD_PATH:-/usr/share/fristad}"
+export FRISTAD_INSTALL="${FRISTAD_INSTALL:-$FRISTAD_PATH/install}"
+export FRISTAD_INSTALL_LOG_FILE="${FRISTAD_INSTALL_LOG_FILE:-/var/log/fristad-install.log}"
+export PATH="$FRISTAD_PATH/bin:$PATH"
+
+source "$FRISTAD_INSTALL/helpers/logging.sh"
+start_install_log
+
+source "$FRISTAD_INSTALL/config/all.sh"
+
+if (( defer_provisioning )); then
+  fristad-apply-hardware --defer-provisioning
+else
+  fristad-apply-hardware --install-user "$install_user"
+fi
+
+source "$FRISTAD_INSTALL/login/all.sh"
+source "$FRISTAD_INSTALL/post-install/all.sh"
+
+stop_install_log

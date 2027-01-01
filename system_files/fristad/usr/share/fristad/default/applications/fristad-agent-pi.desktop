@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Name=Pi
+Comment=Start Pi in a terminal
+Exec=fristad-agent --agent pi --app-id=org.fristad.pi
+Icon=fristad-agent-pi
+X-Fristad-Titlebar-Icon=fristad-agent-pi-logo
+StartupWMClass=org.fristad.pi
+Terminal=false
+Type=Application
+Categories=Development;
+X-Fristad-Dock-Click=new

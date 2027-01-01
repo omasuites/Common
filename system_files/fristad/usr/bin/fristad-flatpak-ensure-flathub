@@ -1,0 +1,8 @@
+#!/bin/bash
+
+# fristad:summary=Ensure the Flathub remote is configured
+# fristad:hidden=true
+
+if ! flatpak remotes --user --columns=name | grep -qx flathub; then
+  flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+fi

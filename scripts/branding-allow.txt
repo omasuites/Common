@@ -1,0 +1,11 @@
+# Files where a mention of the upstream name is required or nominative.
+# One repo-relative path per line. Lines starting with # are comments.
+# License attribution for templates imported from Omarchy v4.6.3 (MIT).
+system_files/fristad/usr/share/fristad/icons/CREDITS.md
+system_files/fristad/usr/share/fristad/icons/arcade/CREDITS.md
+system_files/fristad/usr/share/fristad/icons/original/CREDITS.md
+system_files/fristad/usr/share/fristad/icons/papercraft/CREDITS.md
+# Comment stating that Fristad has no upstream Omarchy channel. Nominative.
+system_files/fristad/usr/bin/fristad-update-available
+# Third-party VS Code extension id ("Bjarne.hackerman-omarchy"); the id is the product name, cannot be renamed.
+system_files/fristad/usr/share/fristad/themes/hackerman/vscode.json

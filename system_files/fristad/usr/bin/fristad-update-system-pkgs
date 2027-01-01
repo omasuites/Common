@@ -1,0 +1,39 @@
+#!/bin/bash
+
+# fristad:summary=Update system packages with pacman
+# fristad:requires-sudo=true
+
+set -e
+
+# The conflict handler's last resort: pacman puts its questions to the person
+# running the update instead of answering them itself. Nothing here may capture
+# a stream, because an upgrade without --noconfirm prompts on stderr. The
+# handler has already said why, so no heading here either.
+if [[ ${FRISTAD_UPDATE_CONFLICT:-} == 1 && ${FRISTAD_UPDATE_INTERACTIVE:-} == 1 ]]; then
+  exec fristad-update-pacman -Syu --overwrite '/usr/share/fristad/*'
+fi
+
+echo -e "\e[32m\n$(fristad-i18n update.systemPackages)\e[0m"
+
+errors=$(mktemp)
+trap 'rm -f "$errors"' EXIT
+
+# /usr/share/fristad is wholly Fristad's; files can land there unowned and would
+# otherwise abort the upgrade. Packaged content wins there.
+#
+# Progress bars stay on stdout. Errors are on stderr, kept for the conflict
+# handler below; LC_ALL=C is what keeps them parseable in any locale.
+if LC_ALL=C fristad-update-pacman -Syu --noconfirm \
+  --overwrite '/usr/share/fristad/*' 2>"$errors"; then
+  cat "$errors" >&2
+  exit 0
+fi
+cat "$errors" >&2
+
+# The handler takes it from here: it clears files pacman doesn't own yet and
+# runs this again, and puts a package conflict to whoever started the update.
+# Anything else, including a second failure, is for a human.
+[[ ${FRISTAD_UPDATE_RETRY:-} != 1 ]] || exit 1
+# exec, so the EXIT trap above does not fire and the handler can still read the
+# report. It takes over deleting it.
+exec env FRISTAD_UPDATE_CONFLICT=1 fristad-update-system-pkgs-when-conflicted "$errors"

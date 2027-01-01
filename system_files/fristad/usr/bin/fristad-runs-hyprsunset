@@ -1,0 +1,6 @@
+#!/bin/bash
+
+# fristad:summary=Returns true if hyprsunset is running.
+# fristad:hidden=true
+
+pgrep -u "$USER" -x hyprsunset >/dev/null

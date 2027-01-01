@@ -1,0 +1,23 @@
+#!/bin/bash
+
+# fristad:summary=Launch the default coding agent with a prompt
+# fristad:args=[--inline] <prompt...>
+# fristad:examples=fristad agent prompt "Review this project"
+
+# Prompts live here rather than on `fristad agent`, where a bare prompt would
+# shadow the subcommands under that group.
+
+set -euo pipefail
+
+inline=()
+if [[ ${1:-} == "--inline" ]]; then
+  inline=(--inline)
+  shift
+fi
+
+if [[ -z $* ]]; then
+  echo "Usage: fristad agent prompt [--inline] <prompt...>" >&2
+  exit 1
+fi
+
+exec fristad-agent "${inline[@]}" --prompt "$*"

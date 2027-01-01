@@ -1,0 +1,11 @@
+#!/bin/bash
+
+# fristad:summary=Open the Fristad Discord community in the Discord app or a browser.
+
+invite="https://github.com/HuntedRaven7/Fristad/discussions"
+
+if fristad-cmd-present discord; then
+  exec setsid uwsm-app -- discord --url -- "discord://-/invite/${invite##*/}"
+else
+  exec fristad-launch-webapp "$invite"
+fi

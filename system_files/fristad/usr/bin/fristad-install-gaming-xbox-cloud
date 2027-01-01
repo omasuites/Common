@@ -1,0 +1,12 @@
+#!/bin/bash
+
+# fristad:summary=Install Xbox Cloud Gaming as a web app and launch it.
+# fristad:group=install
+# fristad:name=gaming xbox-cloud
+
+set -e
+
+echo "Installing Xbox Cloud Gaming..."
+fristad-webapp-install "Xbox Cloud Gaming" "https://www.xbox.com/en-US/play" "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/xbox.png"
+
+setsid fristad-launch-webapp "https://www.xbox.com/en-US/play" >/dev/null 2>&1 &

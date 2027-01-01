@@ -1,0 +1,8 @@
+#!/bin/bash
+
+# fristad:summary=Toggle single-window square aspect ratio.
+
+case $(fristad-hyprland-toggle single-window-aspect-ratio) in
+  on) fristad-notification-send -g  "$(fristad-i18n window.squareOn)" ;;
+  off) fristad-notification-send -g  "$(fristad-i18n window.squareOff)" ;;
+esac

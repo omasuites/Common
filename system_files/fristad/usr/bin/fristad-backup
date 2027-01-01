@@ -1,0 +1,256 @@
+#!/bin/bash
+
+# fristad:summary=Create a versioned archive of Fristad config, theme and packages
+# fristad:args=[--output <path>] [--include-secrets] [--force]
+# fristad:examples=fristad backup | fristad backup --output ~/backups/laptop.tar.gz
+
+set -euo pipefail
+
+FORMAT_VERSION=1
+
+# A backup is meant to be safe to store or copy to another machine. It captures
+# user config (Fristad and the apps Fristad configures), the theme name, the
+# Fristad version, and installed packages grouped by where they came from.
+# It deliberately does NOT capture:
+#   - SSH/GPG keys, ~/.ssh, ~/.gnupg, passwords, API keys, tokens, credentials,
+#     .env files, certificates and private keys (anywhere inside config)
+#   - browser profiles, Flatpak app data, caches, logs, sockets and locks
+#   - system files (/etc, pacman keyring, snapshots, bootloader state)
+# --include-secrets relaxes the filename exclusions inside config directories;
+# it still skips caches, .git trees, sockets and locks.
+
+DEFAULT_CONFIG_PATHS=(
+  fristad
+  hypr
+  alacritty
+  foot
+  ghostty
+  kitty
+  git
+  tmux
+  starship.toml
+  btop
+  lazygit
+  fcitx5
+  qtengine
+  autostart
+  xdg-desktop-portal
+)
+
+EXCLUDED_DESCRIPTIONS=(
+  'secrets (.env, *.key, *.pem, *credentials*, *token*, *secret*, SSH identity keys)'
+  'caches, logs, .git directories, sockets, locks and browser singleton files'
+  'SSH/GPG home directories, browser profiles and Flatpak app data'
+  '/etc, system snapshots, pacman database and keyring'
+)
+
+usage() {
+  cat <<'EOF'
+Usage: fristad-backup [--output <path>] [--include-secrets] [--force]
+
+Create a versioned Fristad backup archive (manifest.json + config/).
+
+Options:
+  --output <path>     Write the archive to this path instead of the default
+                      $HOME/.local/share/fristad/backup/fristad-backup-v1-<timestamp>.tar.gz
+  --include-secrets   Do not exclude secret-looking filenames inside config dirs
+  --force             Overwrite an existing --output archive
+
+Not captured: SSH/GPG keys, credentials, tokens, .env files, caches, logs,
+browser profiles, Flatpak app data, /etc and system snapshots.
+EOF
+}
+
+include_secrets=0
+force=0
+output=""
+
+while (( $# > 0 )); do
+  case "$1" in
+    --output)
+      (( $# >= 2 )) || { echo "fristad-backup: --output needs a path" >&2; exit 2; }
+      output=$2
+      shift 2
+      ;;
+    --include-secrets) include_secrets=1; shift ;;
+    --force) force=1; shift ;;
+    -h | --help) usage; exit 0 ;;
+    *)
+      echo "fristad-backup: unknown option: $1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
+
+json_array() {
+  jq -Rsc 'split("\n") | map(select(length > 0))'
+}
+
+# Returns 0 when a path relative to ~/.config should be left out of the archive.
+should_exclude() {
+  local rel=$1 base=${1##*/}
+
+  case "/$rel/" in
+    */.git/* | */cache/* | */Cache/* | */logs/* | */.cache/*) return 0 ;;
+  esac
+  case "$base" in
+    .git | cache | Cache | logs | .cache) return 0 ;;
+    *.log | *.tmp | *.swp | *~ | *.lock | *.sock | Singleton*) return 0 ;;
+  esac
+
+  if (( include_secrets == 0 )); then
+    case "$base" in
+      .env | .env.* | *.key | *.pem | *.p12 | *.pfx | *.gpg | *.asc | id_rsa | id_rsa.* | id_ed25519 | id_ed25519.* | id_ecdsa | id_ecdsa.* | *credentials* | *credential* | *token* | *secret* | *password* | *.sqlite* ) return 0 ;;
+    esac
+  fi
+
+  return 1
+}
+
+pacman_pkgs=()
+gems_pkgs=()
+paru_pkgs=()
+flatpak_pkgs=()
+
+# Helper temp files for collect_packages, with trap cleanup below.
+tmp_files=()
+make_tmp() {
+  local file
+  file=$(mktemp)
+  tmp_files+=("$file")
+  printf '%s' "$file"
+}
+
+collect_packages() {
+  local installed_file gems_all_file gems_file foreign_file combined_file arch_file
+
+  if command -v pacman >/dev/null 2>&1; then
+    installed_file=$(make_tmp)
+    gems_all_file=$(make_tmp)
+    gems_file=$(make_tmp)
+    foreign_file=$(make_tmp)
+    combined_file=$(make_tmp)
+    arch_file=$(make_tmp)
+
+    pacman -Qq 2>/dev/null | sort -u >"$installed_file" || true
+    # Foreign packages are the AUR/paru installs outside the sync databases.
+    pacman -Qqm 2>/dev/null | sort -u >"$foreign_file" || true
+    # [gems] supplies Fristad's own packages; everything else is upstream Arch.
+    pacman -Sl 2>/dev/null | awk '$1 ~ /^gems/ { sub(/^[^/]+\//, "", $1); print $1 }' |
+      sort -u >"$gems_all_file" || true
+    comm -12 "$installed_file" "$gems_all_file" >"$gems_file"
+    cat "$gems_file" "$foreign_file" | sort -u >"$combined_file"
+    comm -23 "$installed_file" "$combined_file" >"$arch_file"
+
+    mapfile -t pacman_pkgs <"$arch_file"
+    mapfile -t gems_pkgs <"$gems_file"
+    mapfile -t paru_pkgs <"$foreign_file"
+  fi
+
+  if command -v flatpak >/dev/null 2>&1; then
+    mapfile -t flatpak_pkgs < <(flatpak list --app --columns=application 2>/dev/null | sort -u || true)
+  fi
+}
+
+copy_configs() {
+  local config_root="$HOME/.config" relative=() item rel dest config_paths=()
+  local -a default_paths=("${DEFAULT_CONFIG_PATHS[@]}")
+
+  if [[ -n ${FRISTAD_BACKUP_CONFIG_PATHS:-} ]]; then
+    read -ra config_paths <<<"$FRISTAD_BACKUP_CONFIG_PATHS"
+  else
+    config_paths=("${default_paths[@]}")
+  fi
+
+  mkdir -p "$stage/config"
+
+  for item in "${config_paths[@]}"; do
+    [[ -e $config_root/$item || -L $config_root/$item ]] || continue
+    while IFS= read -r -d '' path; do
+      rel=${path#"$config_root/"}
+      should_exclude "$rel" && continue
+      # Theme backgrounds contain symlinks into generated state; do not archive
+      # links whose target is already gone.
+      [[ -L $path && ! -e $path ]] && continue
+      dest="$stage/config/$rel"
+      mkdir -p "$(dirname -- "$dest")"
+      if [[ -d $path && ! -L $path ]]; then
+        mkdir -p "$dest"
+      else
+        cp -a -- "$path" "$dest"
+      fi
+    done < <(find "$config_root/$item" -print0)
+  done
+}
+
+cleanup() {
+  local file
+  for file in ${tmp_files[@]+"${tmp_files[@]}"}; do
+    [[ -f $file ]] && rm -f -- "$file"
+  done
+  [[ -n ${stage:-} && -d $stage ]] && rm -rf -- "$stage"
+  return 0
+}
+trap cleanup EXIT
+
+stage=$(mktemp -d)
+
+collect_packages
+copy_configs
+
+theme=$(fristad-theme-current 2>/dev/null || echo "Unknown")
+fristad_version=$(fristad-version 2>/dev/null || echo "unknown")
+created_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+
+manifest_json=$(
+  jq -n \
+    --arg format_version "$FORMAT_VERSION" \
+    --arg created_at "$created_at" \
+    --arg fristad_version "$fristad_version" \
+    --arg theme "$theme" \
+    --arg hostname "$(hostname 2>/dev/null || echo unknown)" \
+    --argjson pacman "$(printf '%s\n' "${pacman_pkgs[@]}" | json_array)" \
+    --argjson gems "$(printf '%s\n' "${gems_pkgs[@]}" | json_array)" \
+    --argjson paru "$(printf '%s\n' "${paru_pkgs[@]}" | json_array)" \
+    --argjson flatpak "$(printf '%s\n' "${flatpak_pkgs[@]}" | json_array)" \
+    --argjson config_paths "$(printf '%s\n' "${FRISTAD_BACKUP_CONFIG_PATHS:-${DEFAULT_CONFIG_PATHS[*]}}" | tr ' ' '\n' | json_array)" \
+    --argjson excludes "$(printf '%s\n' "${EXCLUDED_DESCRIPTIONS[@]}" | json_array)" \
+    '{
+      format_version: ($format_version | tonumber),
+      created_at: $created_at,
+      fristad_version: $fristad_version,
+      theme: $theme,
+      hostname: $hostname,
+      packages: {
+        pacman: $pacman,
+        gems: $gems,
+        paru: $paru,
+        flatpak: $flatpak
+      },
+      flatpak_ids: $flatpak,
+      config_paths: $config_paths,
+      excluded: $excludes
+    }'
+)
+printf '%s\n' "$manifest_json" >"$stage/manifest.json"
+
+if [[ -z $output ]]; then
+  backup_dir="${FRISTAD_BACKUP_DIR:-$HOME/.local/share/fristad/backup}"
+  mkdir -p "$backup_dir"
+  output="$backup_dir/fristad-backup-v$FORMAT_VERSION-$(date +%Y%m%d-%H%M%S).tar.gz"
+else
+  mkdir -p "$(dirname -- "$output")"
+  if [[ -e $output && $force == 0 ]]; then
+    echo "fristad-backup: $output already exists (use --force to overwrite)" >&2
+    exit 1
+  fi
+fi
+
+tar -czf "$output" -C "$stage" manifest.json config
+
+echo "Created $output"
+echo "  Fristad version: $fristad_version"
+echo "  Theme: $theme"
+echo "  Packages: ${#pacman_pkgs[@]} pacman, ${#gems_pkgs[@]} Gems, ${#paru_pkgs[@]} paru, ${#flatpak_pkgs[@]} Flatpak"
+echo "  Not captured: secrets, caches, logs, browser/Flatpak app data, /etc, snapshots"

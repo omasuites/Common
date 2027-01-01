@@ -1,0 +1,25 @@
+#!/bin/bash
+
+# fristad:summary=Remove preinstalled Fristad applications (web apps, TUIs, and selected packages).
+
+if gum confirm --affirmative "$(fristad-i18n common.yes)" --negative "$(fristad-i18n common.no)" "$(fristad-i18n preinstalls.confirmRemove)"; then
+  echo -e "Removing preinstalled Fristad applications...\n"
+
+  fristad-webapp-remove-all
+  fristad-tui-remove-all
+
+  mkdir -p ~/.local/state/fristad
+  touch ~/.local/state/fristad/preinstalls-removed
+  fristad-restart-hyprctl
+
+  fristad-pkg-drop \
+    cliamp \
+    file-roller \
+    gnome-calculator \
+    gnome-text-editor \
+    libreoffice-fresh \
+    loupe \
+    mpv \
+    pinta \
+    obsidian
+fi

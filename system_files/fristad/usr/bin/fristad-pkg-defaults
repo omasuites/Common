@@ -1,0 +1,25 @@
+#!/bin/bash
+
+# fristad:summary=Print the default package set for this computer's x86 platform
+# fristad:hidden=true
+
+set -eo pipefail
+
+platform=${1:-}
+if [[ -z $platform ]]; then
+  platform=$(fristad-hw-platform)
+fi
+
+case $platform in
+  x86 | generic) platform=x86 ;;
+  *)
+    echo "Error: unknown platform '$platform'" >&2
+    exit 1
+    ;;
+esac
+
+names() {
+  sed -e 's/[[:space:]]*#.*$//' -e '/^[[:space:]]*$/d' "$@"
+}
+
+names "$FRISTAD_PATH/install/fristad-base.packages" | awk '!seen[$0]++'

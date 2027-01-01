@@ -1,0 +1,5 @@
+#!/bin/bash
+
+# fristad:summary=Toggle the current weather panel
+
+fristad-shell shell toggle fristad.weather

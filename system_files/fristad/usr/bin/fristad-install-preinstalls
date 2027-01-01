@@ -1,0 +1,31 @@
+#!/bin/bash
+
+# fristad:summary=Restore the preinstalled Fristad applications (web apps, TUIs, and selected packages).
+# fristad:requires-sudo=true
+
+if gum confirm --affirmative "$(fristad-i18n common.yes)" --negative "$(fristad-i18n common.no)" "$(fristad-i18n preinstalls.confirmRestore)"; then
+  echo -e "Restoring preinstalled Fristad applications...\n"
+
+  # Recreates the shipped .desktop launchers (web apps and TUIs).
+  fristad-refresh-applications || exit 1
+
+  # Mirrors the list in fristad-remove-preinstalls; both track fristad-base.packages
+  if ! fristad-pkg-add \
+    cliamp \
+    file-roller \
+    gnome-calculator \
+    gnome-text-editor \
+    libreoffice-fresh \
+    loupe \
+    mpv \
+    pinta \
+    obsidian; then
+    echo -e "\nPreinstalls are still marked as removed. Fix the errors above and try again."
+    exit 1
+  fi
+
+  # Last, so a failure above leaves the opt-out intact rather than restoring
+  # keybindings for apps that never came back
+  rm -f ~/.local/state/fristad/preinstalls-removed
+  fristad-restart-hyprctl
+fi

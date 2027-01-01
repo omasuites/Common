@@ -1,0 +1,58 @@
+#!/bin/bash
+
+# fristad:summary=Overwrite /etc/pacman with public Arch mirrors and the Gems channel, then update all packages.
+# fristad:requires-sudo=true
+
+set -e
+
+if (( $# > 1 )); then
+  echo "Usage: fristad refresh pacman [stable|testing]" >&2
+  exit 2
+fi
+
+channel="${1:-}"
+if [[ -n $channel && $channel != "stable" && $channel != "testing" ]]; then
+  echo "Invalid channel: $channel" >&2
+  exit 2
+fi
+
+source "$FRISTAD_PATH/install/helpers/pacman.sh"
+templates=$(fristad_pacman_templates)
+if [[ -z $channel ]]; then
+  channel=$(fristad-channel-current) || exit 1
+  case "$channel" in
+    stable | testing) ;;
+    # A linked checkout follows the default channel until the dev channel is reworked.
+    dev) channel=$(fristad_pacman_default_channel) ;;
+    unknown) channel=$(fristad_pacman_default_channel) ;;
+    *)
+      echo "Cannot tell this machine's channel. No repository configuration changed." >&2
+      exit 1
+      ;;
+  esac
+fi
+if [[ ! -f $templates/pacman-$channel.conf || ! -f $templates/mirrorlist ]]; then
+  echo "Fristad has no $channel channel. No repository configuration changed." >&2
+  exit 1
+fi
+
+# Render the channel templates as the caller, so root only copies finished
+# files. The scratch directory goes on every exit, including a failed render,
+# a refused sudo prompt, or a signal.
+rendered=$(mktemp -d)
+trap 'rm -rf "$rendered"' EXIT
+"$FRISTAD_PATH/bin/fristad-apply-pacman" --render "$channel" "$rendered"
+
+echo "Setting channel to $channel..."
+sudo cp -f /etc/pacman.conf /etc/pacman.conf.bak
+sudo cp -f /etc/pacman.d/mirrorlist /etc/pacman.d/mirrorlist.bak
+sudo cp -f "$rendered/pacman.conf" /etc/pacman.conf
+sudo cp -f "$rendered/mirrorlist" /etc/pacman.d/mirrorlist
+rm -rf "$rendered"
+
+# Allow user customization of /etc/pacman.conf before the upgrade runs, so
+# custom repositories and IgnorePkg entries shape the transaction below.
+fristad-hook pre-refresh-pacman
+
+# Reset all package DBs and then update
+fristad-update-pacman -Syyuu --noconfirm

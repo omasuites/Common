@@ -1,0 +1,12 @@
+#!/bin/bash
+
+# fristad:summary=Select and set the system timezone
+# fristad:group=menu
+# fristad:name=timezone
+
+set -e
+
+timezone=$(timedatectl list-timezones | fristad-menu-select "$(fristad-i18n timezone.setTitle)" -- --width 520 --maxheight 520) || exit 1
+sudo timedatectl set-timezone "$timezone"
+fristad-shell -q fristad.clock refresh
+fristad-notification-send "$(fristad-i18n timezone.changed "$timezone")"

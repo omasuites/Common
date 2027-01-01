@@ -1,0 +1,5 @@
+#!/bin/bash
+
+# fristad:summary=Launch Files
+
+exec setsid uwsm-app -- xdg-open "$HOME"

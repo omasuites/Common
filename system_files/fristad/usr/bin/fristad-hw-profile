@@ -1,0 +1,235 @@
+#!/bin/bash
+
+# fristad:summary=Detect and apply the hardware profile for this machine
+# fristad:args=[--detect|--list|--apply|--check]
+
+set -euo pipefail
+
+usage() {
+  cat <<USAGE
+Usage: fristad hw profile [--detect|--list|--apply|--check]
+
+Detect the machine's x86_64 hardware profile from DMI and hardware predicates,
+and apply its fixups. Detection reads \$FRISTAD_DMI_ROOT (default
+/sys/class/dmi/id), \$FRISTAD_PCI_DEVICES_PATH and \$FRISTAD_POWER_SUPPLY_PATH.
+
+  --detect   Print the profile id, or 'generic' when none matches (default)
+  --list     Print profile ids in detection precedence order
+  --apply    Apply the detected profile's fixups when it changes; called by
+             fristad-apply-hardware at install, first boot, and after a
+             hardware change. --force re-applies an unchanged profile.
+  --check    Exit 1 when the detected profile differs from the applied one
+USAGE
+}
+
+force=0
+mode=detect
+while (($#)); do
+  case "$1" in
+    --detect) mode=detect; shift ;;
+    --list) mode=list; shift ;;
+    --apply) mode=apply; shift ;;
+    --check) mode=check; shift ;;
+    --force) force=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *)
+      echo "Unknown option: $1" >&2
+      usage >&2
+      exit 1
+      ;;
+  esac
+done
+
+default_path="${FRISTAD_PATH:-/usr/share/fristad}"
+install_root="${FRISTAD_INSTALL:-$default_path/install}"
+dmi_root="${FRISTAD_DMI_ROOT:-/sys/class/dmi/id}"
+pci_devices_path="${FRISTAD_PCI_DEVICES_PATH:-/sys/bus/pci/devices}"
+power_supply_path="${FRISTAD_POWER_SUPPLY_PATH:-/sys/class/power_supply}"
+state_file="${FRISTAD_PROFILE_STATE_FILE:-/var/lib/fristad/hw-profile/current}"
+profile_registry="${FRISTAD_PROFILE_REGISTRY:-$install_root/hardware/profiles/registry.json}"
+
+[[ -r $profile_registry ]] || {
+  echo "Error: hardware profile registry not found: $profile_registry" >&2
+  exit 1
+}
+command -v jq >/dev/null || {
+  echo "Error: jq is required to read the hardware profile registry" >&2
+  exit 1
+}
+hardware_root=$(cd -- "$(dirname -- "$profile_registry")/.." && pwd)
+
+if [[ $mode == list ]]; then
+  jq -r '.profiles[].id' "$profile_registry"
+  exit 0
+fi
+
+shopt -s nullglob
+
+dmi_value() {
+  local file="$dmi_root/$1"
+  REPLY=""
+  [[ -r $file ]] || return 0
+  IFS= read -r REPLY <"$file" || true
+  REPLY=${REPLY//$'\r'/}
+}
+
+has_pci() {
+  local spec wanted vendor dev_id device
+  for device in "$pci_devices_path"/*; do
+    [[ -r $device/vendor && -r $device/device ]] || continue
+    vendor=$(<"$device/vendor")
+    dev_id=$(<"$device/device")
+    vendor=${vendor#0x}
+    dev_id=${dev_id#0x}
+    for spec in "$@"; do
+      spec=${spec,,}
+      spec=${spec#0x}
+      wanted=${spec#*:}
+      if [[ ${spec%%:*} == "$vendor" && ( $wanted == "*" || $wanted == "$dev_id" ) ]]; then
+        return 0
+      fi
+    done
+  done
+  return 1
+}
+
+has_nvidia_gpu() {
+  local device vendor class
+  for device in "$pci_devices_path"/*; do
+    [[ -r $device/vendor && -r $device/class ]] || continue
+    vendor=$(<"$device/vendor")
+    class=$(<"$device/class")
+    [[ ${vendor,,} == "0x10de" && ${class,,} == 0x03* ]] && return 0
+  done
+  return 1
+}
+
+has_hybrid_gpu() {
+  local device class count=0
+  for device in "$pci_devices_path"/*; do
+    [[ -r $device/class ]] || continue
+    class=$(<"$device/class")
+    [[ ${class,,} == 0x03* ]] && ((count += 1))
+  done
+  (( count >= 2 ))
+}
+
+has_battery() {
+  local bat
+  for bat in "$power_supply_path"/*; do
+    [[ -r $bat/present && $(<"$bat/present") == "1" ]] || continue
+    [[ -r $bat/type && $(<"$bat/type") == "Battery" ]] || continue
+    [[ -r $bat/scope && $(<"$bat/scope") == "Device" ]] && continue
+    return 0
+  done
+  return 1
+}
+
+profile_matches() {
+  local profile="$1" key pattern hardware_flag
+  local -a pci_specs=()
+
+  shopt -s nocasematch
+  while IFS= read -r key; do
+    pattern=$(jq -r --arg k "$key" '.dmi[$k]' <<<"$profile")
+    dmi_value "$key"
+    [[ $REPLY =~ $pattern ]] || { shopt -u nocasematch; return 1; }
+  done < <(jq -r '.dmi // {} | keys_unsorted[]' <<<"$profile")
+  shopt -u nocasematch
+
+  for hardware_flag in nvidia_gpu hybrid_gpu battery; do
+    [[ $(jq -r --arg k "$hardware_flag" '.hardware[$k] // false' <<<"$profile") == "true" ]] || continue
+    case $hardware_flag in
+      nvidia_gpu) has_nvidia_gpu || return 1 ;;
+      hybrid_gpu) has_hybrid_gpu || return 1 ;;
+      battery) has_battery || return 1 ;;
+    esac
+  done
+
+  mapfile -t pci_specs < <(jq -r '.hardware.pci // [] | .[]' <<<"$profile")
+  if (( ${#pci_specs[@]} > 0 )); then
+    has_pci "${pci_specs[@]}" || return 1
+  fi
+
+  return 0
+}
+
+detect_profile() {
+  local profile
+  while IFS= read -r profile; do
+    if profile_matches "$profile"; then
+      jq -r '.id' <<<"$profile"
+      return 0
+    fi
+  done < <(jq -c '.profiles[]' "$profile_registry")
+  echo generic
+}
+
+read_state() {
+  REPLY=""
+  [[ -r $state_file ]] || return 0
+  IFS= read -r REPLY <"$state_file" || true
+}
+
+write_state() {
+  local profile="$1" dir tmp
+  dir=$(dirname -- "$state_file")
+  mkdir -p "$dir"
+  tmp=$(mktemp "$dir/.profile.XXXXXX")
+  printf '%s\n' "$profile" >"$tmp"
+  chmod 0644 "$tmp"
+  mv -f "$tmp" "$state_file"
+}
+
+detected=$(detect_profile)
+
+case $mode in
+  detect)
+    echo "$detected"
+    ;;
+  check)
+    read_state
+    if [[ $REPLY == "$detected" ]]; then
+      echo "Hardware profile: $detected (applied)"
+      exit 0
+    fi
+    echo "Hardware profile changed: ${REPLY:-none} -> $detected"
+    exit 1
+    ;;
+  apply)
+    if (( EUID != 0 )) && [[ $state_file == /var/lib/fristad/hw-profile/* ]]; then
+      echo "Error: fristad hw profile --apply must run as root" >&2
+      exit 1
+    fi
+
+    read_state
+    previous="$REPLY"
+    if [[ $detected == "$previous" ]] && (( ! force )); then
+      echo "Hardware profile unchanged: $detected"
+      exit 0
+    fi
+
+    if [[ $detected != generic ]]; then
+      profile_json=$(jq --arg id "$detected" -c '.profiles[] | select(.id == $id)' "$profile_registry")
+      while IFS= read -r fixup; do
+        [[ -n $fixup ]] || continue
+        script="$hardware_root/$fixup"
+        if [[ ! -f $script ]]; then
+          echo "Error: missing hardware profile fixup: $fixup" >&2
+          exit 1
+        fi
+        echo "Applying hardware profile fixup: $fixup"
+        # Sourced in a subshell so a leaf's `return` or `exit 0` cannot stop
+        # the remaining fixups or the state update.
+        (source "$script")
+      done < <(jq -r '.fixups // [] | .[]' <<<"$profile_json")
+    fi
+
+    write_state "$detected"
+    if [[ -n $previous ]]; then
+      echo "Hardware profile changed: $previous -> $detected"
+    else
+      echo "Applied hardware profile: $detected"
+    fi
+    ;;
+esac

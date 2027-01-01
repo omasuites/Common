@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Name=Claude Code
+Comment=Start Claude Code in a terminal
+Exec=fristad-agent --agent claude --app-id=org.fristad.claude
+Icon=fristad-agent-claude
+X-Fristad-Titlebar-Icon=fristad-agent-claude-logo
+StartupWMClass=org.fristad.claude
+Terminal=false
+Type=Application
+Categories=Development;
+X-Fristad-Dock-Click=new
