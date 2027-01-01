@@ -16,19 +16,35 @@ err() { echo "ERROR: $*" >&2; fail=1; }
 cmp -s .containerignore Containerfile.dockerignore || err ".containerignore and Containerfile.dockerignore differ"
 # SKIP_BUILD=1: test an image that already exists (publish builds and loads it first).
 [ "${SKIP_BUILD:-0}" = 1 ] || $CE build -q -t "$LAYER" . >/dev/null
-tmp=$(mktemp -d); trap 'rm -rf "$tmp"; $CE rm -f contract-layer contract-consumer >/dev/null 2>&1 || true' EXIT
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 
 export_list() { # name image -> "<kind> path" lines; kind: f- file, fx executable, l symlink
-  $CE rm -f "$1" >/dev/null 2>&1 || true
-  $CE create --name "$1" "$2" /x >/dev/null
-  $CE export "$1" >"$tmp/$1.tar"
+  # Reads the image's own layers (save), not a container export, so runtime files an
+  # engine adds to containers (.dockerenv, etc/hosts, ...) never show up.
+  $CE save -o "$tmp/$1.tar" "$2" >/dev/null 2>&1 || { echo "ERROR: $CE save $2 failed" >&2; return 1; }
   python3 - "$tmp/$1.tar" <<'PY'
-import sys, tarfile
-with tarfile.open(sys.argv[1]) as t:
-    for m in t:
-        if m.isdir(): continue
-        kind = "l" if m.issym() else ("fx" if m.mode & 0o111 else "f-")
-        print(kind, m.name)
+import json, sys, tarfile, posixpath
+outer = tarfile.open(sys.argv[1])
+layers = json.load(outer.extractfile("manifest.json"))[0]["Layers"]
+files = {}
+for layer in layers:
+    with tarfile.open(fileobj=outer.extractfile(layer)) as t:
+        for m in t:
+            name = m.name.lstrip("./").rstrip("/")
+            base = posixpath.basename(name)
+            if base == ".wh..wh..opq":
+                d = posixpath.dirname(name) + "/"
+                files = {k: v for k, v in files.items() if not k.startswith(d)}
+                continue
+            if base.startswith(".wh."):
+                gone = posixpath.join(posixpath.dirname(name), base[4:])
+                files = {k: v for k, v in files.items() if k != gone and not k.startswith(gone + "/")}
+                continue
+            if m.isdir():
+                continue
+            files[name] = "l" if m.issym() else ("fx" if m.mode & 0o111 else "f-")
+for name, kind in files.items():
+    print(kind, name)
 PY
 }
 
@@ -48,9 +64,8 @@ export_list contract-layer "$LAYER" | LC_ALL=C sort >"$tmp/actual"
 if ! diff -u "$tmp/expected" "$tmp/actual" >"$tmp/d1"; then head -40 "$tmp/d1" >&2; err "layer contents/modes differ from git system_files"; fi
 
 # Documented paths must exist in the layer as directories.
-$CE export contract-layer | tar -t >"$tmp/layer-list"
-grep -qx 'system_files/shared/' "$tmp/layer-list" || err "missing /system_files/shared in layer"
-grep -qx 'system_files/fristad/' "$tmp/layer-list" || err "missing /system_files/fristad in layer"
+grep -q ' system_files/shared/' "$tmp/actual" || err "missing /system_files/shared in layer"
+grep -q ' system_files/fristad/' "$tmp/actual" || err "missing /system_files/fristad in layer"
 
 # Consumer: copies both documented subtrees onto /
 cat >"$tmp/Containerfile" <<CF

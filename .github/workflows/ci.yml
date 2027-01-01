@@ -23,7 +23,11 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: scripts/contract-test.sh
+      - name: Contract test (podman)
+        run: scripts/contract-test.sh
+      # publish.yml builds and verifies with docker, so the docker path is tested here too.
+      - name: Contract test (docker)
+        run: CONTAINER_ENGINE=docker scripts/contract-test.sh
       - name: Size report
         run: |
           {
