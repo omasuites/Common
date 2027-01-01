@@ -12,3 +12,4 @@ system_files/fristad/usr/share/fristad/themes/hackerman/vscode.json
 # Upstream MIT attribution and license, required to travel with copied content.
 system_files/shared/usr/share/licenses/fristad-common/NOTICE
 system_files/shared/usr/share/licenses/fristad-common/LICENSE-MIT
+system_files/shared/usr/share/licenses/fristad-common/README
