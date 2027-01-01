@@ -3,7 +3,7 @@
 #  1. layer contents == git-tracked system_files (minus README/.gitkeep): nothing extra, nothing missing
 #  2. modes and symlinks in the layer match git
 #  3. a minimal consumer COPYs the documented paths and the expected files land at image paths
-# Uses podman (or docker if DOCKER=docker). Layer image name: $LAYER_IMAGE (default common-contract).
+# Uses podman, or docker with CONTAINER_ENGINE=docker. Layer image name: $LAYER_IMAGE (default common-contract).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 CE=${CONTAINER_ENGINE:-podman}
@@ -11,7 +11,11 @@ LAYER=${LAYER_IMAGE:-localhost/common-contract}
 fail=0
 err() { echo "ERROR: $*" >&2; fail=1; }
 
-$CE build -q -t "$LAYER" . >/dev/null
+# BuildKit ignores .containerignore and reads Containerfile.dockerignore instead, so the
+# two must stay identical or CI would test a different layer than it publishes.
+cmp -s .containerignore Containerfile.dockerignore || err ".containerignore and Containerfile.dockerignore differ"
+# SKIP_BUILD=1: test an image that already exists (publish builds and loads it first).
+[ "${SKIP_BUILD:-0}" = 1 ] || $CE build -q -t "$LAYER" . >/dev/null
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"; $CE rm -f contract-layer contract-consumer >/dev/null 2>&1 || true' EXIT
 
 export_list() { # name image -> "<kind> path" lines; kind: f- file, fx executable, l symlink

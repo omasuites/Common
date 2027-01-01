@@ -37,10 +37,23 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - id: build
-        uses: docker/build-push-action@v6
+      # Build the exact layer locally first and run the contract test on it. Nothing is
+      # pushed unless the image that would be published matches system_files/.
+      - name: Build layer for verification
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
+          file: Containerfile
+          load: true
+          push: false
+          tags: localhost/common-contract
+      - name: Contract test on the built layer
+        run: CONTAINER_ENGINE=docker SKIP_BUILD=1 scripts/contract-test.sh
+      - id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: Containerfile
           push: true
           tags: ${{ env.IMAGE }}:testing
           sbom: true
