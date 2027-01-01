@@ -1,0 +1,25 @@
+name: Set up Go tools
+description: >
+  Install a pinned Go toolchain and the Go-based lint tools this repo uses (shfmt),
+  and put them on PATH. Versions live here, one place, and Renovate bumps them.
+
+runs:
+  using: composite
+  steps:
+    - name: Install Go toolchain
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        # renovate: datasource=golang-version depName=go
+        go-version: "1.27.5"
+        cache: false
+
+    - name: Install shfmt
+      shell: bash
+      env:
+        # renovate: datasource=github-releases depName=mvdan/sh
+        SHFMT_VERSION: v3.15.0
+      run: |
+        set -euo pipefail
+        GOBIN="${RUNNER_TEMP}/go-tools/bin" go install "mvdan.cc/sh/v3/cmd/shfmt@${SHFMT_VERSION}"
+        echo "${RUNNER_TEMP}/go-tools/bin" >> "$GITHUB_PATH"
+        "${RUNNER_TEMP}/go-tools/bin/shfmt" --version

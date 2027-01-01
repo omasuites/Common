@@ -8,10 +8,6 @@ on:
 permissions:
   contents: read
 
-env:
-  # renovate: datasource=github-releases depName=mvdan/sh
-  SHFMT_VERSION: v3.15.0
-
 jobs:
   validate:
     name: validate (blocking)
@@ -53,9 +49,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck desktop-file-utils
-      - run: |
-          go install "mvdan.cc/sh/v3/cmd/shfmt@${SHFMT_VERSION}"
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/setup-go-tools
       - id: lint
         run: |
           set +e
