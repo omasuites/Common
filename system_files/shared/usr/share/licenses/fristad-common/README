@@ -1,0 +1,6 @@
+Licenses for the Fristad common layer (github.com/omasuites/Common).
+
+- Content copied from Fristad (github.com/HuntedRaven7/Fristad), itself a hardfork of
+  Omarchy v4.6.3, is MIT licensed: LICENSE-MIT, with attribution in NOTICE.
+- Files authored in the Common repository (hook runner, CI and repo scripts) are
+  Apache-2.0: LICENSE-Apache-2.0.

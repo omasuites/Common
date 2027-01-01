@@ -38,7 +38,7 @@ Status: **todo** = to be copied by the named issue, **excluded** = not Common, *
 | `setup/` | 18 | Installer. | installer repo | excluded |
 | `scripts/`, `test/`, `.github/`, `justfile`, `renovate.json` | 24, 423, 47 | Fristad repo tooling and tests. | stays in Fristad | excluded |
 | `docs/`, `plans/`, `README.md`, `AGENTS.md`, `CONTRIBUTING.md` | 41, 7 | Fristad documentation. Relevant pages (`common-layer.md`, `file-layout.md`, `migrations.md`) inform this repo's docs. | stays in Fristad | excluded |
-| `LICENSE`, `NOTICE` | 2 | Copied verbatim, see License below. | repo root | todo |
+| `LICENSE`, `NOTICE` | 2 | Copied verbatim as `LICENSE-MIT` and `NOTICE`. | repo root and `shared/usr/share/licenses/fristad-common/` | done |
 
 ## Sweep results (Fristad @ source commit)
 
@@ -62,4 +62,4 @@ Upstream branding (`omarchy`, `oma-`), files with hits by area: `bin` 9, `defaul
 
 ## License
 
-Fristad is an MIT hardfork of Omarchy v4.6.3 (copyright David Heinemeier Hansson). Copied content carries that notice: `LICENSE` and `NOTICE` go to the repo root of Common in the first content PR, and `scripts/branding-allow.txt` lists the files where a nominative mention is required.
+Fristad is an MIT hardfork of Omarchy v4.6.3 (copyright David Heinemeier Hansson). Copied content carries that notice: `LICENSE-MIT` and `NOTICE` are at the repo root of Common and in the layer at `shared/usr/share/licenses/fristad-common/`, and `scripts/branding-allow.txt` lists the files where a nominative mention is required.

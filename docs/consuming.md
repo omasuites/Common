@@ -41,6 +41,13 @@ cosign verify ghcr.io/omasuites/common@sha256:<digest> \
 Do not `COPY` from a digest that fails verification. The layer also carries an SBOM
 and max-mode provenance attestation from the build.
 
+## Visibility
+
+GHCR creates new packages as private. Downstream builds outside this org, and anonymous pulls, need the
+package set to public once in the package settings (Package settings, Change visibility). The workflow
+token cannot change visibility. Public is one-way in practice: anything published while public can have
+been pulled.
+
 ## Breaking changes
 
 A consumer-visible break is any of: a documented path under `/system_files/` moves or
