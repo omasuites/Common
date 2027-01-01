@@ -35,8 +35,9 @@ export_list contract-layer "$LAYER" | sort >"$tmp/actual"
 if ! diff -u "$tmp/expected" "$tmp/actual" >"$tmp/d1"; then cat "$tmp/d1" >&2; err "layer contents/modes differ from git system_files"; fi
 
 # Documented paths must exist in the layer as directories.
-$CE export contract-layer | tar -t | grep -qx 'system_files/shared/' || err "missing /system_files/shared in layer"
-$CE export contract-layer | tar -t | grep -qx 'system_files/fristad/' || err "missing /system_files/fristad in layer"
+$CE export contract-layer | tar -t >"$tmp/layer-list"
+grep -qx 'system_files/shared/' "$tmp/layer-list" || err "missing /system_files/shared in layer"
+grep -qx 'system_files/fristad/' "$tmp/layer-list" || err "missing /system_files/fristad in layer"
 
 # Consumer: copies both documented subtrees onto /
 cat >"$tmp/Containerfile" <<CF
