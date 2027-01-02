@@ -40,6 +40,11 @@ while IFS= read -r -d '' p; do
   esac
 done < <(find "$root" \( -path '*/home' -o -path '*/home/*' -o -path '*/root' -o -path '*/root/*' -o -name '.bashrc' -o -name '.profile' -o -name '.zshrc' \) -print0)
 
+# Symlinks must resolve inside the tree (no dangling links in the layer).
+while IFS= read -r -d '' l; do
+  [ -e "$l" ] || err "dangling symlink: ${l#"$root"/} -> $(readlink "$l")"
+done < <(find "$root" -type l -print0)
+
 # Desktop-only content must not appear in shared/.
 for bad in usr/bin/fristad-* usr/share/applications usr/share/icons usr/share/fristad/shell; do
   for m in "$root"/shared/$bad; do

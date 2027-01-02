@@ -30,3 +30,28 @@ Source: Fristad @ `source-commit.txt`, copied from a git checkout.
 ## Not verified
 
 Acceptance needs a desktop booted from an image that consumes this layer, with a screenshot per CI run. No such image exists yet (image factory), so the desktop is untested.
+
+## System and hardware defaults from `default/`
+
+Landed under `usr/share/fristad/default/{systemd,udev,polkit,wireplumber,alsa,audio,camera,v4l2-relayd}`,
+unchanged. That is the path `bin/` scripts read (`$FRISTAD_PATH/default/...`), and Fristad's hardware
+setup copies a file into `/etc` or `/usr/lib` only when the matching hardware is present. Shipping them
+straight into `/usr/lib` would apply a Framework udev rule or a laptop lid-wake sleep hook to every machine.
+
+Active by default, as symlinks to the single copy:
+- `usr/share/polkit-1/actions/*.policy` (2 files)
+- `usr/lib/systemd/system/plocate-updatedb.service.d/10-fristad.conf`
+
+Not landed, image factory owns boot:
+- `default/{boot,initcpio,limine,libalpm,pacman,snapper}` (initramfs, bootloader, pacman hooks, snapshots).
+- Units that tie to them: `fristad-boot-sync.service`, `fristad-boot-confirm.service`, user `fristad-boot-notify.service`.
+- From `etc/`: `initcpio/`, `mkinitcpio.conf.d/`, `limine-entry-tool.d/`, and `fristad-shutdown-ramfs.timer` (needs mkinitcpio). The Plymouth splash needs an initramfs hook; the factory must provide it.
+- `fristad-migrate-notify.service` (migrations are hooks now).
+
+Skipped because the source link is already broken in Fristad: three `default/alsa/ucm2/conf.d/*` symlinks whose
+`ucm2/Qualcomm/...` targets do not exist there (`glymur/COMPAL-QualcommGlymur-V0.04-NY4P9.conf`,
+`x1e80100/HP-HPEliteBookUltraG1q14inchNotebookAIPC-ConfigID-8CBE.conf`, `x1e80100/X1E80100-HP-ELITEBOOK-ULTRA-G1Q.conf`).
+`validate-tree.sh` now fails on dangling symlinks.
+
+Copied but unclassified, so **inactive** until decided: `default/systemd/{faster-shutdown.conf,timesyncd.conf.d,zram-generator.conf.d,user@.service.d,user/app.slice.d}`.
+Fristad's install scripts do not reference them, so it is unknown whether they should be always on.

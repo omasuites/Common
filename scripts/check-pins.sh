@@ -20,15 +20,17 @@ for f in "${wf[@]}"; do
   done < <(grep -nE '^[[:space:]-]*uses:' "$f" || true)
 done
 
-files=("${wf[@]}" Containerfile* scripts/*.sh tests/*.sh)
+mapfile -t cfs < <(git ls-files '*Containerfile*' '*Dockerfile*' | grep -vE '\.dockerignore$')
+files=("${wf[@]}" "${cfs[@]}" scripts/*.sh tests/*.sh)
 if grep -nE '@latest\b|:latest\b|@(main|master)\b' -- "${files[@]}" 2>/dev/null | grep -v 'check-pins.sh' | grep -v 'refs/heads/main' | grep . >&2; then
   err "floating ref (@latest, :latest, @main) in the lines above"
 fi
 
-for f in Containerfile*; do
+for f in "${cfs[@]}"; do
   [ -f "$f" ] || continue
   while IFS= read -r img; do
     [ "$img" = scratch ] && continue
+    [[ $img == \$* ]] && continue   # FROM ${ARG}: a stage fed by --build-arg, checked at its source
     [[ $img == *@sha256:* || $img == *:[!l]* ]] || err "$f: FROM $img is not pinned by tag or digest"
   done < <(sed -nE 's/^FROM[[:space:]]+(--platform=[^[:space:]]+[[:space:]]+)?([^[:space:]]+).*/\2/p' "$f")
 done
