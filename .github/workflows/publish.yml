@@ -18,6 +18,8 @@ jobs:
       - run: scripts/check-modes.sh
       - run: scripts/check-policy.sh
       - run: scripts/check-pins.sh
+      - run: scripts/check-shared-headless.sh
+      - run: scripts/gen-ujust.sh --check
       - run: scripts/contract-test.sh
 
   publish:

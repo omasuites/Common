@@ -22,6 +22,17 @@ COPY --from=ghcr.io/omasuites/common@sha256:<digest> /system_files/fristad/ /
 
 Paths inside each subtree are final image paths. Nothing is translated.
 
+## What the image must provide
+
+The layer ships files only. The consuming image must install:
+
+- `just`, for `/usr/bin/ujust`;
+- the desktop packages the `fristad/` commands and shell call (Hyprland, Quickshell, greetd, ...);
+- a valid `/etc/containers/policy.json`. Fristad's current one has a `"comment"` key, which makes the
+  policy invalid and stops `bootc install` (`Unknown key "comment"`).
+
+And run `systemctl preset-all` and `systemctl --global preset-all` so the layer's presets take effect.
+
 ## Channels and pinning
 
 - `ghcr.io/omasuites/common:testing` is built by CI from green `main`.

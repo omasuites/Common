@@ -18,6 +18,14 @@ jobs:
       - run: scripts/check-modes.sh
       - run: scripts/check-policy.sh
       - run: scripts/check-pins.sh
+      - run: scripts/check-shared-headless.sh
+      - run: scripts/gen-ujust.sh --check
+      - uses: ./.github/actions/setup-just
+      - name: ujust catalogue
+        shell: bash
+        run: |
+          set -o pipefail
+          scripts/ujust-catalogue.sh | tee -a "$GITHUB_STEP_SUMMARY"
 
   contract:
     name: build layer + contract test (blocking)
