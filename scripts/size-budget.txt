@@ -1,2 +1,2 @@
-shared 470
+shared 520
 fristad 22300
