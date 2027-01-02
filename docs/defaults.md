@@ -75,10 +75,23 @@ commands that ran them are removed (`fristad-migrate`, `fristad-migrate-notify`,
 Units carry `[Install]` sections and ship presets (`91-fristad-hooks.preset`). The image factory must run
 `systemctl preset-all` and `systemctl --global preset-all` so they are enabled.
 
+## Tests
+
+- `tests/hooks-test.sh`: the runner against a temporary `$HOME`. Covers a fresh user, an unedited old
+  default, an edited file, apply-once, failing and hanging hooks, the retry cap, and forced re-apply with backup.
+- `tests/systemd-container-test.sh`: boots systemd in a pinned Arch container with the layer copied onto `/`,
+  plus test fixtures (one default in skel and `/usr/share/fristad/defaults`, one system hook, one user hook).
+  It checks, through the real units and presets:
+  - the system hook unit runs as root at boot and records state;
+  - a user created after boot gets the default and the desktop configs from skel;
+  - user managers started through logind run the user hook unit; an existing user's unedited old default
+    is updated, an edited file is kept and logged, state is owned by the user;
+  - re-apply backs up and replaces; the session unit is enabled.
+  Both run in CI and block.
+
 ## Not proven yet
 
-`tests/hooks-test.sh` checks the runner against a temporary `$HOME`: fresh user, unedited old default,
-edited file, apply-once, failing and hanging hooks, forced re-apply with backup. It does not replace the VM
-proof in the acceptance criteria (fresh user via skel, existing user via hook, edited file untouched, on a
-booted image). That needs an image built from a published Common digest. There is also no real default
-change shipped as a hook yet; the first one should land with that proof.
+The container test does not boot a kernel and has no graphical session, so `session` hooks and the
+desktop are not exercised. The full acceptance proof (a booted image, fresh user via skel, existing user
+via hook, edited file untouched, desktop up) still needs a VM built from a published Common digest. No real
+default change ships as a hook yet; the first one should land with that proof.

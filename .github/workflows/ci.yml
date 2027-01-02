@@ -39,6 +39,13 @@ jobs:
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
+  systemd:
+    name: systemd container test (blocking)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: tests/systemd-container-test.sh
+
   # Warn-level lint. Findings open or update one issue; the job itself is green
   # by design because these checks are declared warn-only. Blocking checks live above.
   lint:
