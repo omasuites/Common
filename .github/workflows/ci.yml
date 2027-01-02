@@ -29,8 +29,11 @@ jobs:
       # publish.yml builds and verifies with docker, so the docker path is tested here too.
       - name: Contract test (docker)
         run: CONTAINER_ENGINE=docker scripts/contract-test.sh
+      # Blocking once scripts/size-budget.txt exists. pipefail keeps tee from hiding the exit code.
       - name: Size report
+        shell: bash
         run: |
+          set -o pipefail
           {
             echo '### Layer size (KiB per subtree)'
             echo '```'
