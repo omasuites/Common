@@ -1,6 +1,0 @@
-#!/bin/bash
-
-# fristad:summary=Compatibility wrapper for fristad-migrate-notify.
-# fristad:hidden=true
-
-exec fristad-migrate-notify "$@"

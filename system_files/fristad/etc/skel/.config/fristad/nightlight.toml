@@ -1,0 +1,26 @@
+# Night light schedule, applied to ~/.config/hypr/hyprsunset.conf by
+# `fristad-nightlight-schedule`. hyprsunset activates its own profiles as the
+# clock crosses their times, so the schedule needs no daemon or polling loop.
+#
+# Copy this file to ~/.config/fristad/nightlight.toml to edit it; the copy
+# survives `fristad-refresh-config` and theme switches.
+
+[schedule]
+# off   - no schedule; hyprsunset stays at its default until toggled manually
+# fixed - warm the screen between `start` and `end` every day
+# sunset - same, with `start`/`end` computed from [location] once a day
+mode = "off"
+start = "19:00"
+end = "07:00"
+temperature = 4000
+day_temperature = 6500
+
+# Used by `fristad-nightlight-schedule sunset <latitude> <longitude>`.
+[location]
+latitude = ""
+longitude = ""
+
+# Optional per-monitor temperature overrides, keyed by Hyprland monitor name
+# (e.g. "eDP-1" = 4500). Applied through hyprsunset's monitor-aware IPC when
+# the installed hyprsunset supports it; otherwise the global profile applies.
+[monitors]

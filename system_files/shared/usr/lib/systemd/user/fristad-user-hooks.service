@@ -1,0 +1,11 @@
+[Unit]
+Description=Apply Fristad user setup hooks
+Documentation=https://github.com/omasuites/Common/blob/main/docs/defaults.md
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/fristad/hook-runner run user
+TimeoutStartSec=5min
+
+[Install]
+WantedBy=default.target

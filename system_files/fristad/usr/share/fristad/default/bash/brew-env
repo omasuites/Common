@@ -1,0 +1,23 @@
+# Homebrew user layer (docs/user-layer.md). POSIX sh; sourced by env-bootstrap and
+# by the fristad-setup-brew / fristad-install-bundle / fristad-update-brew commands.
+#
+# brew belongs to the user who installed it, so nothing happens for anyone else.
+# Its bin directory goes at the END of PATH, never `brew shellenv`'s front: a pacman
+# tool and a brew tool of the same name resolve to pacman's, and brew can never
+# shadow system tools. HOMEBREW_FORBIDDEN_FORMULAE makes brew refuse to install its
+# own gcc or glibc, even as a dependency.
+fristad_brew_prefix=${FRISTAD_BREW_PREFIX:-/home/linuxbrew/.linuxbrew}
+if [ -x "$fristad_brew_prefix/bin/brew" ] && [ -O "$fristad_brew_prefix/bin/brew" ]; then
+  export HOMEBREW_PREFIX="$fristad_brew_prefix"
+  export HOMEBREW_CELLAR="$fristad_brew_prefix/Cellar"
+  export HOMEBREW_REPOSITORY="$fristad_brew_prefix/Homebrew"
+  export HOMEBREW_NO_ANALYTICS=1
+  export HOMEBREW_NO_ENV_HINTS=1
+  export HOMEBREW_FORBIDDEN_FORMULAE="gcc glibc"
+  case ":$PATH:" in
+    *":$fristad_brew_prefix/bin:"*) ;;
+    *) PATH="$PATH:$fristad_brew_prefix/bin:$fristad_brew_prefix/sbin" ;;
+  esac
+  export PATH
+fi
+unset fristad_brew_prefix

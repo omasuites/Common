@@ -4,7 +4,7 @@ Source: Fristad @ `source-commit.txt`, copied from a git checkout.
 
 | Fristad | Common (`system_files/fristad/`) | Notes |
 |---|---|---|
-| `bin/` (663 of 676) | `usr/bin/` | All `100755`. `usr/share/fristad/bin` is a symlink to `../../bin` because scripts call `$FRISTAD_PATH/bin/...`. |
+| `bin/` (659 of 676) | `usr/bin/` | All `100755`. `usr/share/fristad/bin` is a symlink to `../../bin` because scripts call `$FRISTAD_PATH/bin/...`. |
 | `shell/` | `usr/share/fristad/shell/` | Quickshell bar/shell, unchanged. |
 | `themes/` | `usr/share/fristad/themes/` | 25 bundled themes, Tokyo Night stays the default. **No wallpapers.** |
 | `icons/` | `usr/share/fristad/icons/` | arcade, original, papercraft sets with CREDITS. |
@@ -15,6 +15,7 @@ Source: Fristad @ `source-commit.txt`, copied from a git checkout.
 ## Not copied, with reason
 
 - `themes/*/backgrounds/` and `themes/wallpapers/` (about 15 MB): owner decision, Common ships no wallpapers for now. Own wallpapers are added later. `fristad-theme-bg-next` handles an empty directory by showing a notification, and user backgrounds in `~/.config/fristad/backgrounds/<theme>/` still work.
+- `bin/fristad-migrate`, `fristad-migrate-notify`, `fristad-update-user-notify`: migrations are folded into hooks (see `docs/defaults.md`).
 - `bin/fristad-dev-*` (13 commands): they expect a Fristad repo checkout (`rename-omarchy-to-fristad.sh`, `scripts/`) that does not exist on an installed system.
 
 ## Gates

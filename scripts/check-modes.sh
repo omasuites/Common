@@ -7,7 +7,7 @@ fail=0
 while read -r mode _ _ path; do
   case "$path" in
     */.gitkeep|*/README.md) continue ;;
-    system_files/*/usr/bin/*|system_files/*/usr/share/fristad/hooks/*) ;;
+    system_files/*/usr/bin/*|system_files/*/usr/libexec/*|system_files/*/usr/share/fristad/hooks/*) ;;
     *) continue ;;
   esac
   if [ "$mode" != 100755 ] && [ "$mode" != 120000 ]; then

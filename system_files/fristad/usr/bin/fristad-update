@@ -174,13 +174,6 @@ if [[ ${1:-} == "-y" ]] || fristad-update-confirm; then
     fi
   fi
 
-  # Migrations ship with the packages installed here and are written against
-  # them. They call the shell over IPC, so give them one running current code.
-  ensure_update_authorization
-  if fristad-migrate --pending >/dev/null; then
-    fristad-restart-shell || true
-  fi
-  fristad-migrate
   ensure_update_authorization
   fristad-update-orphan-pkgs -y
 
